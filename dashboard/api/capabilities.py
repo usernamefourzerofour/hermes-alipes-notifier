@@ -716,12 +716,26 @@ def hermes_id() -> Optional[str]:
     return hashlib.sha256(f"conduit-hermes-id:{raw.strip().lower()}".encode()).hexdigest()[:32]
 
 
+# What only a plugin with workstreams serves: left out of the answer here, where
+# they're gone (work_store.WORKSTREAMS), so no client shows its Work screens.
+WORK_CAPABILITIES = frozenset({
+    "bot-workstreams", "bot-work-settings", "managed-work", "work-adopt", "work-call-ended", "waiting-workstreams",
+    "room-run-work"})
+
+
+def _has_workstreams() -> bool:
+    try:
+        return core._plugin_package_module("work_store").WORKSTREAMS
+    except Exception:  # noqa: BLE001 — the other features still list
+        return False
+
+
 @router.get("/capabilities")
 async def get_capabilities(response: Response) -> Dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
     installed = _plugin_version()
     hermes = hermes_id()
-    listed = list(ROUTE_CAPABILITIES)
+    listed = [name for name in ROUTE_CAPABILITIES if name not in WORK_CAPABILITIES or _has_workstreams()]
     if hermes:
         listed.append(DICTATION_VOCABULARY_EDITS)
     body = {"ok": True, "version": installed, "loaded_version": LOADED_VERSION,

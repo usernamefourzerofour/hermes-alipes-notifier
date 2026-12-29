@@ -90,13 +90,15 @@ def switched(home, name):
 
 def _switched(home, name):
     try:
+        from . import work_store
+        if not work_store.WORKSTREAMS:
+            return False
         root = Path(home).resolve(strict=True)
         said = _said(root, name)
         if said is not None:
             return said == 'on'
         if name != MAIN:
             return PARTS
-        from . import work_store
         host = work_store.host_managed_work(root)
         return DEFAULT if host is None else host == 'on'
     except (ValueError, OSError, RuntimeError, TypeError):

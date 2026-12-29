@@ -219,6 +219,37 @@ _EARLIER = {
 }
 
 
+# Alipes has no workstreams (work_store.WORKSTREAMS). Upstream's tests of them run with
+# them on, so its fixes still merge against a tested copy; test_alipes_no_workstreams is
+# the plugin as it ships.
+def _work_stores():
+    return {id(m): m for m in list(sys.modules.values()) if m is not None and hasattr(m, "HOST_DEFAULTS_FILE")
+            and str(getattr(m, "__file__", "")).endswith("work_store.py")}.values()
+
+
+class _WorkstreamsOn:
+    """Turns them on in every copy of work_store a test module loads, whenever it loads it."""
+
+    def pytest_collection_finish(self, session):
+        for store in _work_stores():
+            store.WORKSTREAMS = True
+
+
+def pytest_configure(config):
+    config.pluginmanager.register(_WorkstreamsOn(), "alipes-workstreams-on")
+
+
+@pytest.fixture(autouse=True)
+def _workstreams_as_the_test_needs(request, monkeypatch):
+    shipped = request.module.__name__.endswith("test_alipes_no_workstreams")
+    for store in _work_stores():
+        monkeypatch.setattr(store, "WORKSTREAMS", not shipped)
+    if not shipped:  # /capabilities may be what loads the first copy of work_store
+        for module in list(sys.modules.values()):
+            if "_has_workstreams" in getattr(module, "__dict__", {}):
+                monkeypatch.setattr(module, "_has_workstreams", lambda: True)
+
+
 @pytest.fixture(autouse=True)
 def _earlier_way_of_working(request, monkeypatch):
     module = request.module.__name__.rsplit(".", 1)[-1]

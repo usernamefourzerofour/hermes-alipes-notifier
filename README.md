@@ -1,4 +1,22 @@
-# Hermes Conduit Notifier
+# Hermes Alipes Notifier
+
+The Hermes plugin for [Alipes](https://github.com/usernamefourzerofour/Alipes): a fork of
+[Hermes Conduit Notifier](https://github.com/kaishi00/hermes-conduit-notifier) (MIT), kept close to it so its fixes
+still merge. It installs under the same name, `conduit_push`, and updates from this repository.
+
+What differs: **there are no bot workstreams.** Every bot works in its own chat, whatever was picked before
+(`WORKSTREAMS` in `work_store.py`). The rest of this page is the original's, workstreams included. Its push relay and
+rooms mailbox are still the original's (`push.milim.dev`, `rooms.milim.dev`), used only if you turn those features on.
+
+A host that already has the original switches to this one with:
+
+```bash
+hermes plugins install usernamefourzerofour/hermes-alipes-notifier --enable --force
+hermes gateway restart
+```
+
+---
+
 
 [![iPhone app](https://img.shields.io/badge/iPhone-Hermes_Conduit-blue)](https://github.com/kaishi00/hermes-conduit)
 [![Desktop](https://img.shields.io/badge/Desktop-Mac_%C2%B7_Windows_%C2%B7_Linux-blue)](https://github.com/kaishi00/hermes-conduit-desktop)
@@ -22,7 +40,7 @@ Every route sits behind the Hermes dashboard's own auth. The plugin holds no App
 Run these commands on the machine where Hermes is installed:
 
 ```bash
-hermes plugins install kaishi00/hermes-conduit-notifier --enable
+hermes plugins install usernamefourzerofour/hermes-alipes-notifier --enable
 hermes gateway restart
 ```
 

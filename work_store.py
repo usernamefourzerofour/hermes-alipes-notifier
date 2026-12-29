@@ -471,8 +471,15 @@ def path_for(home: Path) -> Path:
     return Path(home) / DIRECTORY / FILE_NAME
 
 
+# Alipes has no workstreams: a bot answers in its own chat. False here is every
+# bot off, whatever it or its host picked before, and a registry from before
+# reads as none (its file stays where it is). The code stays, so upstream's
+# fixes merge; its tests turn this on (tests/conftest.py).
+WORKSTREAMS = False
+
+
 def exists(home: Path) -> bool:
-    return path_for(home).is_file()
+    return WORKSTREAMS and path_for(home).is_file()
 
 
 # The host's own default (notifier#1251): what every bot of this Hermes that
@@ -622,6 +629,8 @@ def host_default_policy(home: Path, *, raise_unreadable: bool = False) -> Option
 def default_policy(home: Path, *, raise_unreadable: bool = False) -> str:
     """What a bot that never picked a setting runs: the host's default, else
     DEFAULT_POLICY (workstreams on)."""
+    if not WORKSTREAMS:
+        return "off"
     return host_default_policy(home, raise_unreadable=raise_unreadable) or DEFAULT_POLICY
 
 
@@ -872,6 +881,8 @@ class Store:
                         (key, value, value))
 
     def policy(self, *, raise_unreadable: bool = False) -> str:
+        if not WORKSTREAMS:
+            return "off"
         value = self.get_meta("policy", None)
         if value is None:
             return default_policy(self.home, raise_unreadable=raise_unreadable)

@@ -432,7 +432,7 @@ def test_arguments_nested_too_deep_read_as_none():
 def test_turned_off_nothing_is_started(home, hermes):
     store_mod.Store(home).set_policy("off")
     assert call("work_start", {"title": "x", "instructions": "y"})["error"] == "off"
-    assert "Edit Bot > Work" in call("work_start", {"title": "x", "instructions": "y"})["note"]
+    assert "nothing was started" in call("work_start", {"title": "x", "instructions": "y"})["note"]
     assert not work.available() and hermes.calls == []
 
 

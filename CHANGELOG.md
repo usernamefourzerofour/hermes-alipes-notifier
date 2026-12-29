@@ -15,6 +15,12 @@ fixed, because Conduit reads it:
 - One line per change, starting with `- `. Fixes say what goes wrong without
   the update. Plain words: these show on a phone.
 
+## 0.363.0 (2026-12-29)
+
+### New and improved
+
+- Workstreams are gone: every bot does its work in its own chat, whatever was picked for it before.
+
 ## 0.362.1 (2026-12-29)
 
 ### Fixes

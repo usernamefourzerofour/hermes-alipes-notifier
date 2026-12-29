@@ -338,8 +338,7 @@ _REQUEST_ARG = {"type": "string", "description": (
     "From a work update about a request a call's chat passed on to you (RQ1, named in that update): the request's "
     "ref, so what you do for it is recorded and the call's chat isn't told it's still waiting. Leave it out "
     "otherwise.")}
-OFF = ("Bot workstreams are off for this bot, so nothing was started. The user can turn them on in Conduit "
-       "(Edit Bot > Work) or with `hermes conduit-push work on`.")
+OFF = ("This plugin has no bot workstreams, so nothing was started. Do the work here, in this chat.")
 NO_SUCH = ("There's no {ref} in this bot's work. Name work by its ref from work_list (W1, A1); session ids and "
            "other bots' work can't be named here.")
 # Cards are the coordinator's own: under either policy it draws them itself.
@@ -1106,7 +1105,7 @@ def policy(home: Optional[Path] = None) -> str:
     again. So is a host default that can't be read this time, so a default of
     off doesn't lapse while it would be; that read isn't kept."""
     home = home or _home()
-    if home is None:
+    if home is None or not work_store.WORKSTREAMS:
         return "off"
     if not work_store.exists(home):
         # The default holds only where workstreams can run: a bot the user

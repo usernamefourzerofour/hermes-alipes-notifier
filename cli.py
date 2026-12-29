@@ -505,6 +505,10 @@ def _work(args: argparse.Namespace) -> int:
 
     home = Path(get_hermes_home())
     action = args.work_action
+    if not work_store.WORKSTREAMS:
+        print("Bot workstreams: this plugin has none. Every bot works in its own chat."
+              + (" Nothing changed." if action != "status" else ""))
+        return 2 if action == "on" else 0
     try:
         if getattr(args, "host_default", False) or getattr(args, "every_bot", False):
             code = _work_host(home, args, action)
