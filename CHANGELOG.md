@@ -15,6 +15,12 @@ fixed, because Conduit reads it:
 - One line per change, starting with `- `. Fixes say what goes wrong without
   the update. Plain words: these show on a phone.
 
+## 0.363.1 (2026-12-29)
+
+### Fixes
+
+- The plugin list says Alipes, not Conduit, in what the plugin does.
+
 ## 0.363.0 (2026-12-29)
 
 ### New and improved
