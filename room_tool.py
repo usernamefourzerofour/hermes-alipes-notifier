@@ -5,7 +5,7 @@ In a private chat, the user's agent works on a Linked Room for them: notes, summ
 Saturday?", a draft of their reply. It reads what this Hermes keeps of the room (room_reading), and nothing goes
 back to it. A room turn never has the tool: the API server keeps the ``conduit`` toolset out and room_choices'
 NEVER names it, and it refuses a room's session itself. A subagent doesn't get it either: other people's words
-stay with the main conversation, as conduit_inbox's do.
+stay with the main conversation.
 """
 
 from __future__ import annotations

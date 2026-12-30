@@ -126,7 +126,6 @@ def push_event(
     locate: dict[str, Any] | None = None,
     maps: dict[str, Any] | None = None,
     room: dict[str, Any] | None = None,
-    feed: dict[str, Any] | None = None,
     level: str | None = None,
     slot: str = "",
     place: str = "",
@@ -238,15 +237,7 @@ def push_event(
         room_id = room_reply_id(room)
         if room_id:
             event["room"] = {"id": room_id}
-    # `feed` (feed.report) is the Inbox feed report the push is about: its
-    # feed's and report's ids take the tap to the report, and the feed's name
-    # and the report's severity are content.
-    if feed is not None and kind == "feed.report":
-        sanitized_feed = sanitize_feed(feed)
-        if sanitized_feed:
-            event["feed"] = sanitized_feed
-    # `level` (a feed report by its feed's
-    # setting) is how much the push may interrupt: the relay sets it as the
+    # `level` is how much the push may interrupt: the relay sets it as the
     # alert's interruption level (relay 0.20+; an older one ignores it).
     # Routing, not content: it stays visible to the relay when the rest is
     # sealed.
@@ -324,11 +315,7 @@ def slot_token(seed: str) -> str:
 
 PHONE_CHANGE_MODES = ("alert", "background")
 # The pushes that say how much they may interrupt (`level`).
-LEVEL_KINDS = ("response.ready", "feed.report")
-# A feed report's ids (feed_store.FEED_ID, REPORT_ID) and severities.
-_FEED_ID = re.compile(r"^f_[0-9a-f]{12}\Z")
-_REPORT_ID = re.compile(r"^r_[0-9a-f]{16}\Z")
-FEED_SEVERITIES = ("info", "warning", "critical")
+LEVEL_KINDS = ("response.ready",)
 # What the relay may set as a push's interruption level (relay PUSH_LEVELS).
 PUSH_LEVELS = ("passive", "active", "time-sensitive")
 _LOCATE_ID = re.compile(r"^l_[A-Za-z0-9_-]{16,64}\Z")
@@ -370,24 +357,6 @@ def sanitize_room(value: Any) -> dict[str, Any] | None:
     if sender:
         room["from"] = sender
     return room
-
-
-def sanitize_feed(value: Any) -> dict[str, Any] | None:
-    """A feed report's feed, bounded: the feed's and report's ids, the
-    feed's name and the report's severity. None when an id is malformed."""
-    if not isinstance(value, dict):
-        return None
-    feed_id, report_id = value.get("id"), value.get("report")
-    if not (isinstance(feed_id, str) and _FEED_ID.match(feed_id)
-            and isinstance(report_id, str) and _REPORT_ID.match(report_id)):
-        return None
-    feed: dict[str, Any] = {"id": feed_id, "report": report_id}
-    name = _clean(value.get("name"), 60)
-    if name:
-        feed["name"] = name
-    if value.get("severity") in FEED_SEVERITIES:
-        feed["severity"] = value["severity"]
-    return feed
 
 
 # How a watched job ended, or (an alert call) what Hermes waits on.
@@ -472,7 +441,7 @@ def redact_event(event: dict[str, Any]) -> dict[str, Any]:
         # How the relay wakes the phone: routing, not content.
         redacted["mode"] = event["mode"]
     if event.get("type") in LEVEL_KINDS and event.get("level") in PUSH_LEVELS:
-        # How much a feed report may interrupt: routing, not content.
+        # How much a reply may interrupt: routing, not content.
         redacted["level"] = event["level"]
     if event.get("type") == "call.requested" and event.get("ring_watch") is False:
         # A call that mustn't ring the Watch (a test call): routing, not content.
@@ -537,10 +506,6 @@ def redact_event(event: dict[str, Any]) -> dict[str, Any]:
     if room_id:
         # The room the push opens: an id, which routes.
         redacted["room"] = {"id": room_id}
-    feed = sanitize_feed(event.get("feed")) if event.get("type") == "feed.report" else None
-    if feed:
-        # The feed's name and the report's severity are content; the ids route.
-        redacted["feed"] = {"id": feed["id"], "report": feed["report"]}
     return redacted
 
 

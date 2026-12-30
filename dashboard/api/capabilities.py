@@ -173,8 +173,6 @@ ROUTE_CAPABILITIES = (
     # health batch: the host's other profiles paired with the same iPhone
     # read that device's calendar, phone data and health (profile_sharing).
     "phone-health-profiles",
-    # /inbox: events the user's Shortcuts automations log (Log to Hermes).
-    "shortcut-inbox",
     "pairing",
     # POST /pair with "also", /pair/remove, /pair/main and GET /e2e's
     # "devices": a profile paired with several devices, each notified
@@ -232,10 +230,6 @@ ROUTE_CAPABILITIES = (
     "room-images",
     "speech-server",
     "local-live-agent",
-    # /feeds: Inbox feeds, the streams the user's scripts post reports to
-    # through the plugin's feed listener (feed_store, feed_listener,
-    # feed_tool; hermes-conduit: Inbox feeds).
-    "feeds",
     # /event-routes: connector event rules, an incoming email or Slack message that also reaches
     # the bot's Bot Chat as a notice or a turn (event_routes; hermes-conduit: Connector events
     # in a Bot Chat). GET's "supported" says whether this Hermes' gateway can fire them.

@@ -40,7 +40,6 @@ STORES = {
     "location": (_load("conduit_push.location_store", ROOT / "location_store.py"), "LocationError",
                  "location sharing"),
     "health": (_load("conduit_push.health_store", ROOT / "health_store.py"), "HealthError", "health sync"),
-    "inbox": (_load("conduit_push.inbox_store", ROOT / "inbox_store.py"), "InboxError", "the inbox"),
 }
 AAD = b"conduit-test/1\naad"
 

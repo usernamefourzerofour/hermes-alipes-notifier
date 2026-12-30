@@ -59,7 +59,7 @@ they run:
     link_asks             Asks between linked agents: each Link's rules and
                           the asks waiting for their owner
     phone_data            What Conduit shares: health data and the voice tools
-                          that read it, location, the Shortcuts inbox,
+                          that read it, location,
                           calendar, reminders, Focus and phone status
     watch_memory          One-way consent for one Watch call
     watch_tools           Watch tools (wrist-down lookups for a Watch call) and
@@ -124,9 +124,6 @@ they run:
                           functions and kept, with only the fields the apps read
     desktop_plugins       The host's Hermes Desktop plugins, listed and read
                           for Conduit for desktop to run
-    feeds                 Inbox feeds: the streams the user's scripts post
-                          reports to, their read state and settings, and
-                          the feed listener they post through
     event_routes          Connector event rules: which incoming messages (an
                           email, a Slack message) also reach the bot's Bot
                           Chat, as a notice or a turn, and what matched

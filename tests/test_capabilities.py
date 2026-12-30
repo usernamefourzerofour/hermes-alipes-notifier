@@ -104,23 +104,8 @@ def test_every_capability_names_a_served_route_family():
         "conduit-prefs": "/conduit-prefs",
         "dictation-vocabulary": "/dictation/vocabulary",
         "voice-messages": "/voice-messages",
-        # The note to Pulse is a setting on the /pulse control route.
-        # Something the user asks Pulse to bring up later, from the Pulse screen.
-        # What Pulse learned shows at /pulse/learned; the levels it caps at /pulse/levels.
-        # What it learned can be reset there, and what it left out is listed at /pulse/left_out.
-        # The night is a setting on the /pulse control route; Wrong time a reason /pulse/rate takes.
-        # The look ahead is a setting on the /pulse control route; what it left out is in /pulse/left_out.
-        # Deadlines from the inbox: a setting on the /pulse control route, listed at /pulse/memory.
-        # Looking things up first: a setting on the /pulse control route; what a card's turn looked at is in the feed.
-        # Suggestions with an Add button: their cards in the feed, and the add, dismiss and undo routes.
-        # Where you are: a setting on the /pulse control route; a place on what /pulse/memory lists.
-        # Hide private reminders: a setting on the /pulse control route.
-        # Next steps: their level is in /pulse/learned, their cards in the feed.
-        # Cards drawn from their picks: each card's look in the feed.
-        # Walking past: the reply to a location batch, and a setting on the /pulse control route.
         "present-v1": "/present/",
         "health-sync": "/health/",
-        "shortcut-inbox": "/inbox/",
         "voice-tools": "/voice-tools",
         "voice-readers": "/voice-context",
         "location-sync": "/location/",
@@ -214,7 +199,6 @@ def test_every_capability_names_a_served_route_family():
         "config-unset": "/config/unset",
         "media-models": "/media-models/",
         "plugin-catalog": "/plugin-catalog",
-        "feeds": "/feeds",
         "event-routes": "/event-routes",
     }
     assert set(prefixes) == set(api.capabilities.ROUTE_CAPABILITIES)

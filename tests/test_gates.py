@@ -45,9 +45,6 @@ def _load(name, path):
 phone = _load("conduit_push.phone_tool", ROOT / "phone_tool.py")
 health = _load("conduit_push.health_tool", ROOT / "health_tool.py")
 location = _load("conduit_push.location_tool", ROOT / "location_tool.py")
-inbox = _load("conduit_push.inbox_tool", ROOT / "inbox_tool.py")
-feeds = _load("conduit_push.feed_tool", ROOT / "feed_tool.py")
-feed_manage = _load("conduit_push.feed_manage_tool", ROOT / "feed_manage_tool.py")
 maps = _load("conduit_push.maps_tool", ROOT / "maps_tool.py")
 room = _load("conduit_push.room_tool", ROOT / "room_tool.py")
 room_asks = _load("conduit_push.room_asks", ROOT / "room_asks.py")
@@ -76,9 +73,6 @@ def test_the_phone_tools_are_listed_before_a_device_shares_anything():
      ["conduit_health"]),
     (location, {"is_child": lambda _: False, "profile": lambda: "default",
                 "skill_path": ROOT / "skills" / "conduit-location.md"}, ["conduit_location"]),
-    (inbox, {"is_child": lambda _: False}, ["conduit_inbox"]),
-    (feeds, {"is_child": lambda _: False}, ["conduit_feeds"]),
-    (feed_manage, {"is_child": lambda _: False}, ["conduit_feed_manage"]),
     (maps, {"is_child": lambda _: False, "profile": lambda: "default"}, ["conduit_maps"]),
     (room, {"is_child": lambda _: False}, ["conduit_room"]),
     (room_asks, {"is_child": lambda _: False}, ["conduit_ask_owner"]),
@@ -108,8 +102,6 @@ def test_the_turn_note_still_learns_what_the_phone_shares():
     (lambda: phone.handle_photos({"action": "search", "query": "dog"}), "conduit://settings/phone"),
     (lambda: health.handle({"action": "overview"}), "conduit://settings/health"),
     (lambda: location.handle({"action": "now"}), "conduit://settings/location"),
-    (lambda: inbox.handle({"action": "overview"}), "Shortcuts"),
-    (lambda: feeds.handle({"action": "feeds"}), "Conduit's Inbox"),
 ])
 def test_an_unshared_tool_says_where_to_turn_it_on(answer, hint):
     """Listed without its data, a tool answers with the way to share it, not
