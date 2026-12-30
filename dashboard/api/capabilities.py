@@ -329,38 +329,6 @@ ROUTE_CAPABILITIES = (
     # POST /calls/test: Settings' Try a test call rings the device calls ring
     # now, at once, and answers where it went or where it stopped.
     "call-test",
-    # GET/POST /boards/checklists: a checklist card's ticks, kept on the host
-    # for every Conduit, and heard by Hermes at the chat's next turn (Cards
-    # Hermes shows).
-    "board-checklists",
-    # GET/POST /boards/card-state: an interactive card's state, saved once the
-    # user stops changing it, for every Conduit, and heard by Hermes at the
-    # chat's next turn (Cards Hermes shows).
-    "card-state",
-    # POST /boards/ui: the cards a reply's ``ui`` blocks write, compiled as
-    # the reply streams (Cards Hermes shows).
-    "ui-cards",
-    # POST /boards/export: a card's Markdown and its tables as CSV, as the
-    # user has it on screen (Cards Hermes shows).
-    "card-export",
-    # GET /boards/rooms: the boards agents showed in a room this host runs,
-    # which Conduit draws under their messages (Cards Hermes shows).
-    "room-boards",
-    # GET /boards/desktop and POST /boards/desktop/seen: the boards the
-    # plugin's Desktop half draws in Hermes Desktop chats (Cards Hermes shows).
-    "desktop-boards",
-    # GET /boards/diffs: the whole of a diff card too long for conduit_show's
-    # answer, read when the user opens a file (Cards Hermes shows).
-    "diff-cards",
-    # POST /boards/taps: a tap on a card's tap button, heard by Hermes with
-    # the user's message about it (Cards Hermes shows, issue 1946).
-    "card-taps",
-    # DELETE /boards/taps?id=: forgets a tap whose message Conduit didn't
-    # send (Cards Hermes shows).
-    "card-tap-drop",
-    # GET /boards/reviews: a review card's round with the pages its options
-    # open; its marks go as a tap with action review (Cards Hermes shows).
-    "review-cards",
     # POST /config/unset: keys under stt and tts taken out of a profile's
     # config.yaml, which Hermes' own save can't do (hermes-conduit#3155).
     "config-unset",

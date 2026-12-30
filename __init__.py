@@ -17,11 +17,11 @@ from typing import Any, Callable, Iterator
 from hermes_constants import get_hermes_home
 
 from . import (code_chats, explicit_progress, bot_chat_adopt, bot_chat_desktop, device_asks, call_tool, carried_display, carried_rows, call_watches, calls, chat_done_tool, chat_mute, chat_on_screen, clarify_loop, client, compacting_shown, compaction_skip, conduit_first, conduit_here, cron_bot_chat, cron_push_outcomes, cron_recovery_scope, cron_runs, goal_continuations,
-               desktop_selected, dictation_vocabulary, forks, health_tool, helper_holds, helper_routes, hidden_silence, hook_gap, leaked_calls, link_ask_tool, link_asks, live_activity, live_steps,
+               desktop_selected, dictation_vocabulary, forks, health_tool, helper_holds, helper_routes, hidden_silence, hook_gap, link_ask_tool, link_asks, live_activity, live_steps,
                location_tool, maps_tool, memory_scan, notifications_clear, notify_tool, phone_tool, present_tool, profile_copies,                quiet_turns, reply_sources, reply_speed, resume_trace, review_notices,
                room_asks, room_chats, room_cleanup, room_cutoff, room_free_busy, room_identity, room_invites,
                room_memory, room_planner, room_posts, room_pushes, room_rules, room_tool, standing_notes,
-               push_place, room_wakeups, session_titles, settings_tool, show_tool, thread_turns, tool_dispatch, turn_surface, voice_archive,
+               push_place, room_wakeups, session_titles, settings_tool, thread_turns, tool_dispatch, turn_surface, voice_archive,
                voice_recall_coord)
 from .session_titles import bot_name as _bot_name, title as _session_title, titled as _titled
 from .client import enqueue
@@ -229,12 +229,6 @@ def register(ctx: Any) -> None:
     # Hermes asks the user to OK an action on their phone (tap, or voice in
     # a call) before it does it.
     present_tool.register(ctx, is_child=_is_child, profile=_current_profile)
-    # Hermes puts a table, steps or links on the screen of the user's voice
-    # call instead of reading them out.
-    show_tool.register(ctx, is_child=_is_child, is_room=_is_room_turn, room_board=_save_room_board,
-                       desktop_board=_save_desktop_board, line_board=_keep_line_board, keep_diff=_keep_diff,
-                       reviews=_ReviewHost(),
-                       skill_path=Path(__file__).resolve().parent / "skills" / show_tool.SKILL_NAME / "SKILL.md")
     # Hermes writes the title and body of the push its turn sends when it
     # ends, for a result the user asked to be told about (#1415).
     notify_tool.register(ctx, is_child=_is_child)
@@ -459,77 +453,6 @@ def _post_tool_call(**kwargs: Any) -> None:
     if session_id != kwargs.get("session_id") or turn_id != kwargs.get("turn_id"):
         kwargs = {**kwargs, "session_id": session_id, "turn_id": turn_id}  # as _pre_tool_call reads it
     _quietly(code_chats.ended, kwargs.get("tool_name"), kwargs.get("task_id"), kwargs.get("args"))
-
-
-def _save_room_board(session_id: Any, board: dict) -> bool:
-    """Keeps a board an agent showed in a room this host runs, for Conduit to
-    draw under its message (room_boards); False where it can't: a room run
-    elsewhere, or one whose id isn't known."""
-    try:
-        home = get_hermes_home()
-        turn = room_rules.room_turn(session_id, home)
-        if turn is None or turn.side != "home" or not turn.room_id:
-            return False
-        from . import room_boards, room_identity, room_setup
-        room_boards.RoomBoards(room_identity.root_home(home)).add(turn.room_id, room_setup.profile_name(Path(home)),
-                                                                   board)
-        return True
-    except Exception:  # noqa: BLE001 — the board goes in the reply as text instead
-        room_rules.warn_often("room board", "conduit_push: couldn't keep a room's board; it goes in the reply as text")
-        return False
-
-
-def _save_desktop_board(board: dict) -> str | None:
-    """Keeps a board shown in a Hermes Desktop chat for the plugin's Desktop
-    half to draw (room_boards.DesktopBoards); its id, or None where no half
-    said it was loaded lately."""
-    try:
-        from . import room_boards, room_identity
-        store = room_boards.DesktopBoards(room_identity.root_home(get_hermes_home()))
-        return store.add(board) if store.half_live() else None
-    except Exception:  # noqa: BLE001 — the board goes in the reply as text instead
-        room_rules.warn_often("desktop board", "conduit_push: couldn't keep a Desktop board; it goes in the reply as "
-                              "text")
-        return None
-
-
-def _keep_diff(diff: dict) -> str | None:
-    """Keeps a diff too long for conduit_show's answer to carry whole
-    (room_boards.KeptDiffs); its id, or None when it can't be kept."""
-    try:
-        from . import room_boards, room_identity
-        return room_boards.KeptDiffs(room_identity.root_home(get_hermes_home())).add(diff)
-    except Exception:  # noqa: BLE001 — the card lists the diff's files alone
-        room_rules.warn_often("kept diff", "conduit_push: couldn't keep a diff; its card lists the files alone")
-        return None
-
-
-class _ReviewHost(show_tool.ReviewHost):
-    """Reviews kept in the root home, for conduit_show's review cards."""
-
-    def store(self) -> Any:
-        from . import review_store, room_identity
-        return review_store.KeptReviews(room_identity.root_home(get_hermes_home()))
-
-
-def _review_note(session_id: str) -> str | None:
-    """The chat's reviews still open, with the ids to show their next rounds
-    under, and the workstream each belongs to."""
-    try:
-        from . import review_store, room_identity
-        home = get_hermes_home()
-        if not (room_identity.root_home(home) / review_store.DIRECTORY).exists():
-            return None
-        return show_tool.open_reviews_note(review_store.KeptReviews(room_identity.root_home(home))
-                                           .open_reviews(session_id))
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: open reviews note failed", exc_info=True)
-        return None
-
-
-def _desktop_half_live() -> bool:
-    from . import room_boards, room_identity
-    return room_boards.DesktopBoards(room_identity.root_home(get_hermes_home())).half_live()
 
 
 def _is_room_turn(session_id: Any) -> bool:
@@ -2061,13 +1984,6 @@ PERSONA_VOICE_NOTE = (
     "write will be read aloud, so write only words meant to be spoken. No stage directions or "
     "narrated actions (for example *sets down the gavel*), no sound effects, no emoji, no markdown.]"
 )
-# Added while a Conduit that shows cards is connected: what isn't spoken
-# can still be seen.
-SHOW_VOICE_NOTE = (
-    "[The user's phone shows a screen during this call: put anything better seen than heard (a table, steps, "
-    "a chart, code, images, links, and places as map cards) on it with conduit_show, then say in a sentence "
-    "that it's there.]"
-)
 
 
 def _voice_note_prefix() -> str:
@@ -2299,18 +2215,6 @@ def _pre_llm_call(**kwargs: Any) -> dict[str, str] | None:
         ("own_room", lambda: _own_room_note(session_id, kwargs.get("user_message"))),
         # What linked people answered this chat's asks since (link_ask_tool), once.
         ("link_answers", None if child else (lambda: _link_answers_note(session_id))),
-        # Checklist cards the user ticked in Conduit since (checklist_store), once.
-        ("checklist", None if child else (lambda: _checklist_note(session_id))),
-        # Interactive cards the user changed in Conduit since (card_state_store), once.
-        ("card_state", None if child else (lambda: _card_state_note(session_id))),
-        # What wasn't drawn of the card the last reply wrote (card_markup), once.
-        ("ui_card", None if child else (lambda: _ui_card_note(kwargs.get("conversation_history"), kwargs.get("platform"), session_id))),
-        # A card's tap button the user tapped, with their message about it (card_actions), once.
-        ("tap", None if child else (lambda: _tap_note(session_id, kwargs.get("user_message")))),
-        # Reviews this chat showed that still wait on a round or the user's marks (show_tool), by id.
-        ("review", None if child else (lambda: _review_note(session_id))),
-        # When to draw a board instead of writing it out (show_tool).
-        ("board", None if child else (lambda: _untold_board_rule(kwargs.get("platform"), session_id, told))),
         # A call watch's run on an older prompt: how to reach the report (call_watches).
         ("watch_run", None if child else (lambda: _watch_run_note(session_id, kwargs.get("task_id"), kwargs.get("turn_id")))),
         ("progress", None if child or forks.inside() else (lambda: standing_notes.unless_told(notify_tool.progress_note(), told))),
@@ -2321,13 +2225,12 @@ def _pre_llm_call(**kwargs: Any) -> dict[str, str] | None:
 
 # Notes that are only told on the turn they belong to, run before every step
 # that can wait on a store: a slow turn must not be the one to drop them (a
-# tap's note is heard only on the turn of its message, a call watch's run has
-# no later turn, the surface line is taken by the hash of this turn's message
+# call watch's run has no later turn, the surface line is taken by the hash of this turn's message
 # and the voice hint is read from this turn's own history row). They still sit
 # where they did in the context. They read memory and small files; the surface
 # line's phone state is one read of the phone store (as it was before, it waits
 # on that store's own busy timeout at most).
-UNREPEATABLE_STEPS = ("turn_surface", "voice", "tap", "watch_run")
+UNREPEATABLE_STEPS = ("turn_surface", "voice", "watch_run")
 
 
 _monotonic = time.monotonic  # the clock _run_notes reads; tests patch this, not the process-wide time module
@@ -2359,71 +2262,6 @@ def _watch_run_note(session_id: str, task_id: Any, turn_id: Any = None) -> str |
     except Exception:  # noqa: BLE001 — a hook must never break the turn
         logger.debug("conduit_push: call watch prompt refresh failed", exc_info=True)
         return None
-
-
-def _checklist_note(session_id: str) -> str | None:
-    try:
-        from . import checklist_store
-
-        return checklist_store.ChecklistStore(get_hermes_home()).note(session_id)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: checklist note failed", exc_info=True)
-        return None
-
-
-def _card_state_note(session_id: str) -> str | None:
-    try:
-        from . import card_state_store
-
-        return card_state_store.CardStateStore(get_hermes_home()).note(session_id)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: card state note failed", exc_info=True)
-        return None
-
-
-def _ui_card_note(history: Any, platform: Any, session_id: str) -> str | None:
-    try:
-        from . import card_markup
-
-        # Only Conduit draws the block: elsewhere it's code, and whole.
-        if not turn_surface.woken(session_id) and _turn_source(platform, session_id) != "conduit":
-            return None
-        return card_markup.problems_note(history)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: reply card note failed", exc_info=True)
-        return None
-
-
-def _tap_note(session_id: str, user_message: Any) -> str | None:
-    try:
-        from . import card_actions
-
-        return card_actions.TapStore(get_hermes_home()).note(
-            session_id, user_message)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: card tap note failed", exc_info=True)
-        return None
-
-
-def _board_rule(platform: Any, session_id: str = "") -> str | None:
-    try:
-        # The plugin's own work update into a Bot Chat, Conduit's chat, gets
-        # Conduit's rule whichever client has it open (show_tool draws its
-        # cards there too).
-        woken = turn_surface.woken(session_id)
-        source = "conduit" if woken else _turn_source(platform, session_id)
-        # A call is the whole profile's: a message typed in a chat meanwhile, or
-        # a work update, isn't spoken.
-        entry = turn_surface.turn_entry(session_id)
-        spoken = entry == "spoken" or (entry is None and not woken and calls.in_call())
-        return show_tool.board_rule(source, desktop_half=_desktop_half_live, spoken=spoken)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: board rule failed", exc_info=True)
-        return None
-
-
-def _untold_board_rule(platform: Any, session_id: str, told: standing_notes.Told) -> str | None:
-    return standing_notes.unless_told(_board_rule(platform, session_id), told, slot=show_tool.BOARD_RULE_SLOT)
 
 
 def _told(history: Any) -> standing_notes.Told:
@@ -2540,111 +2378,10 @@ def _transform_llm_output(**kwargs: Any) -> str | None:
     text = kwargs.get("response_text")
     if not isinstance(text, str):
         return None
-    reply = text
-    session_id = _text(kwargs.get("session_id"))
-    if not _in_room_with_others(session_id, kwargs.get("platform")):
-        rescued = _rescued_shows(reply, session_id, kwargs.get("turn_id"))
-        reply = rescued if rescued is not None else reply
-        filled = _filled_cards(reply, session_id, kwargs.get("turn_id"))
-        reply = filled if filled is not None else reply
-        return reply if reply != text else None
-    scrubbed = room_rules.scrub(reply)
+    if not _in_room_with_others(_text(kwargs.get("session_id")), kwargs.get("platform")):
+        return None
+    scrubbed = room_rules.scrub(text)
     return scrubbed if scrubbed != text else None
-
-
-def _rescued_shows(text: str, session_id: str, turn_id: Any = None) -> str | None:
-    """The reply with each conduit_show call it wrote out as text shown, and
-    the board's line in its place (leaked_calls); None when it wrote none.
-    A call that shows nothing leaves its Markdown, or nothing. Each runs as a
-    real call, through Hermes' dispatch (tool_dispatch): every plugin's
-    pre_tool_call hook may refuse it, this one's rules included (the
-    coordinator's policy), and one refused leaves its Markdown too."""
-    try:
-        leaks = leaked_calls.shows(text)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: couldn't read a reply's written-out calls", exc_info=True)
-        return None
-    # A room's boards go through the room (show_tool's room_board), never a
-    # line in the reply.
-    if not leaks or _is_child(session_id) or _is_room_turn(session_id):
-        return None
-    pieces, at = [], 0
-    for leak in leaks:
-        pieces.append(text[at:leak.start].rstrip() + "\n\n")
-        pieces.append(_shown_in_place(leak.args, session_id, text[leak.start:leak.end], turn_id))
-        at = leak.end
-    pieces.append(text[at:])
-    return "".join(pieces).strip()
-
-
-def _filled_cards(text: str, session_id: str, turn_id: Any = None) -> str | None:
-    """The reply with what its cards' Data tags came back with written into
-    them (card_data); None when they ask nothing. Each runs as a real call of
-    this turn, so a guard or this chat's own rules may refuse it, as above."""
-    if "<data" not in text.lower() or forks.inside() or _is_child(session_id) or _is_room_turn(session_id):
-        return None
-    try:
-        from . import card_data, card_markup
-
-        if not PresentStore(get_hermes_home()).has_feature_everywhere(card_data.FEATURE):
-            return None
-        return card_markup.fill(text, lambda calls: card_data.run(calls, session_id, turn_id))
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: couldn't fill a reply's cards", exc_info=True)
-        return None
-
-
-def _shown_in_place(args: dict, session_id: str, written: str, turn_id: Any = None) -> str:
-    args = dict(args)
-    written_args = args
-    # Only Markdown (and a title): a call's screen text, or a review's files.
-    if not args.get("cards") and set(args) <= {"title", "markdown"}:
-        # Markdown alone is for a call's screen: in a chat it's the reply.
-        return args["markdown"] if isinstance(args.get("markdown"), str) else ""
-    try:
-        # Kept for the coordinator by _post_tool_call, as a made call is.
-        answer = tool_dispatch.run_json(leaked_calls.SHOW, args, session_id=session_id, turn_id=turn_id)
-    except Exception:  # noqa: BLE001 — no dispatcher, or it failed: nothing is shown
-        logger.debug("conduit_push: couldn't show a written-out call", exc_info=True)
-        answer = {}
-    shown = _unshown(args, answer)
-    # A review that didn't show leaves what the call wrote.
-    return shown or (_unshown(written_args) if written_args is not args else "")
-
-
-def _unshown(args: dict, answer: dict | None = None) -> str:
-    """What takes a written-out call's place: the board's line when it was
-    shown, else what it would have shown, as the reply's text."""
-    answer = answer or {}
-    if answer.get("directive"):
-        return answer["directive"]
-    if answer.get("ok") and answer.get("cards"):
-        board = {key: answer[key] for key in ("cards", "layout", "next", "markdown") if key in answer}
-        board_id = _keep_line_board(board)
-        if board_id:
-            return f'::conduit-board{{id="{board_id}"}}'
-    # Not shown: what it would have shown, as the reply's text.
-    markdown = answer.get("markdown") if isinstance(answer.get("markdown"), str) else ""
-    if not markdown and isinstance(args.get("markdown"), str):
-        markdown = args["markdown"]
-    if not markdown and isinstance(args.get("cards"), list):
-        try:
-            markdown = show_tool.card_schema.fallback_markdown(show_tool.card_schema.normalize_cards(args["cards"], []))
-        except Exception:  # noqa: BLE001
-            markdown = ""
-    return markdown
-
-
-def _keep_line_board(board: dict) -> str | None:
-    """Keeps a board a reply's line names, for Conduit to draw where the
-    reply holds ``::conduit-board{id="cb-…"}`` (room_boards.DesktopBoards)."""
-    try:
-        from . import room_boards, room_identity
-        return room_boards.DesktopBoards(room_identity.root_home(get_hermes_home())).add(board)
-    except Exception:  # noqa: BLE001
-        room_rules.warn_often("line board", "conduit_push: couldn't keep a written-out card; its Markdown goes in "
-                              "the reply")
-        return None
 
 
 def _in_room_with_others(session_id: str, platform: Any = None) -> bool:
@@ -2950,7 +2687,7 @@ def _voice_persona_note(history: Any) -> str | None:
             if isinstance(message, dict) and message.get("role") == "user":
                 prefix = _voice_note_prefix()
                 if any(text.lstrip().startswith(prefix) for text in _text_parts(message.get("content"))):
-                    return PERSONA_VOICE_NOTE + ("\n" + SHOW_VOICE_NOTE if show_tool.call_screen() else "")
+                    return PERSONA_VOICE_NOTE
                 return None
     except Exception:  # noqa: BLE001 — a hook must never break the turn
         return None

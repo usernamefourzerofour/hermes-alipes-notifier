@@ -784,7 +784,7 @@ def test_no_push_shows_a_desktop_directive():
     assert push_event("response.ready", identifier="r", body=reply)["body"] == \
         "Rents below. 🗂 hermes-rich-ui card 📎 chart.html"
     board = plain_text('Your plan:\n::conduit-board{id="cb-0123456789ab"}')
-    assert push_event("response.ready", identifier="b", body=board)["body"] == "Your plan: 🗂 Board"
+    assert push_event("response.ready", identifier="b", body=board)["body"] == "Your plan: 🗂 conduit-board card"
     approval = push_event("approval.needed", identifier="a", body="Show ::widget{name='x'} now?")
     assert approval["body"] == "Show 🗂 widget card now?"
     # Prose, code and CSS stay as written.
@@ -909,13 +909,3 @@ def test_every_copy_of_the_level_kinds_agrees():
         outgoing = {}
         e2e._copy_routing({"type": kind, "level": "active"}, outgoing)
         assert outgoing == {"level": "active"}, kind
-
-
-def test_a_card_written_in_a_reply_is_its_title():
-    from events import plain_text
-    reply = 'Here you go.\n```ui\n<Card live="b" title="Bagels">\n<div>\n<Text>Hi</Text>\n</Card>\n```\nEnjoy.'
-    assert plain_text(reply) == "Here you go.\n🗂 Bagels\nEnjoy."
-    assert plain_text("```ui\n<Text>Hi</Text>") == "🗂 Card"
-    # Only the first Card tag names it.
-    assert plain_text('```ui\n<Card>\n<Card title="Second">\n</Card>\n```') == "🗂 Card"
-    assert plain_text("````md\n```ui\nexample\n```\n````").count("example") == 1

@@ -2,8 +2,8 @@
 (notifier#1388, #1389).
 
 A scratch HERMES_HOME holds a copy of the plugin and a second plugin, ``guard_probe``, whose
-pre_tool_call hook writes down every call it sees and refuses cron jobs being created and
-conduit_show. In a child process, after Hermes loads both:
+pre_tool_call hook writes down every call it sees and refuses some cron jobs being created.
+In a child process, after Hermes loads both:
 
 - a call watch's cron changes (call_watches._cronjob) go through Hermes' dispatch: the guard sees
   the list and refuses one create, and the plugin's own hook lets them through (they're made
@@ -14,9 +14,7 @@ conduit_show. In a child process, after Hermes loads both:
   the job's runs get the report and a terminal, though Hermes gives a job naming no toolsets
   neither (notifier#2083);
 - a call at a time (its at) is a one-time job due then; once that ran it's set again as a new job, and
-  a check that already ran becomes one that still will (notifier#2083);
-- a conduit_show the model wrote out in its reply (transform_llm_output, as Hermes runs the hook)
-  is a real call the guard refuses, and the reply keeps the cards' text, with no board line.
+  a check that already ran becomes one that still will (notifier#2083).
 """
 
 from __future__ import annotations
@@ -45,8 +43,6 @@ def _guard(**kwargs):
     if kwargs.get("tool_name") == "cronjob_manage" and args.get("action") == "create" \
             and "blocked" in str(args.get("name")):
         return {"action": "block", "message": "guard_probe: no new cron jobs here."}
-    if kwargs.get("tool_name") == "conduit_show":
-        return {"action": "block", "message": "guard_probe: no cards here."}
     return None
 
 def register(ctx):
@@ -55,7 +51,7 @@ def register(ctx):
 
 PROBE = r"""
 import json, sys
-from hermes_cli.plugins import discover_plugins, invoke_hook
+from hermes_cli.plugins import discover_plugins
 discover_plugins(force=True)
 
 def module(suffix):
@@ -119,12 +115,7 @@ real_now, cron_jobs._hermes_now = cron_jobs._hermes_now, lambda: late
 due = [entry["name"] for entry in cron_jobs.get_due_jobs()]
 cron_jobs._hermes_now = real_now
 names = [entry["name"] for entry in cron_jobs.load_jobs()]
-cards = '[{"type": "table", "title": "Dinner", "table": {"columns": ["Dish"], "rows": [["Ramen"]]}}]'
-reply = ("Here you go.<tool_call>\n<function=conduit_show>\n<parameter=title>Dinner</parameter>\n"
-         "<parameter=cards>" + cards + "</parameter>\n</function>\n</tool_call>")
-outs = invoke_hook("transform_llm_output", response_text=reply, session_id="chat-1388", turn_id="turn-1388",
-                   model="m", platform="api_server")
-print(json.dumps({"listed": listed, "created": created, "life": life, "after": after, "watch": watch, "run_tools": run_tools, "repaired": repaired, "timed": timed, "over": over, "names": names, "due": due, "outs": [o for o in outs if isinstance(o, str)]}))
+print(json.dumps({"listed": listed, "created": created, "life": life, "after": after, "watch": watch, "run_tools": run_tools, "repaired": repaired, "timed": timed, "over": over, "names": names, "due": due}))
 """
 
 
@@ -179,8 +170,3 @@ def test_another_plugins_guard_sees_and_can_refuse_conduits_tool_calls(tmp_path:
     assert not result["over"] or result["over"][0]["state"] == "completed", result["over"]
     assert "Call watch: homelab down" in result["due"], result["due"]
     assert sorted(result["names"]) == ["Call watch: bread", "Call watch: homelab down"], result["names"]
-    # A written-out conduit_show: a real call the guard refused, its cards left as the reply's text.
-    assert [entry["session_id"] for entry in seen if entry["tool"] == "conduit_show"] == ["chat-1388"], seen
-    [reply] = result["outs"]
-    assert reply.startswith("Here you go.") and "Ramen" in reply, reply
-    assert "conduit-board" not in reply and "<tool_call>" not in reply, reply

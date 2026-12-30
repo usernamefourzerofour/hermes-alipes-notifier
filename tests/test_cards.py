@@ -114,20 +114,6 @@ def test_fallback_markdown_shows_information_cards_and_their_sources():
     assert "**A** (recommended)  \nPrice: \\$1  \n+ Cheap" in text and "**B**  \n− Slow" in text
 
 
-def test_every_type_has_its_field_and_markdown():
-    fields = {"map": "places", "place": "places", "places": "places", "stats": "stats", "chart": "chart",
-              "weather": "weather", "comparison": "options", "steps": "steps", "media": "media",
-              "contact": "people", "status": "status", "table": "table", "timeline": "timeline",
-              "checklist": "checklist", "list": "list", "progress": "progress", "callout": "callout",
-              "diff": "diff", "review": "review", "composed": "sections"}
-    assert set(card_schema.CARD_SCHEMA["properties"]["type"]["enum"]) == set(fields)
-    for kind, field in fields.items():
-        assert card_schema._TYPE_FIELDS[kind][0] == field
-        assert field in card_schema.CARD_SCHEMA["properties"]
-    gated = [kind for kinds in card_schema.FEATURE_TYPES.values() for kind in kinds]
-    assert set(gated) == set(card_schema._INFO_MARKDOWN) == set(fields) - set(card_schema.PLACE_TYPES)
-
-
 def test_fallback_markdown_shows_media_contacts_and_statuses():
     cards = card_schema.normalize_cards([
         {"type": "media", "source": {"name": "NASA"}, "media": [
@@ -180,18 +166,6 @@ def test_long_lists_stop_once_full():
     assert all(len(card["places"]) == 10 for card in cards)
 
 
-def test_the_tool_parameter_wraps_the_card():
-    parameter = card_schema.tool_parameter("Cards.")
-    items = parameter.pop("items")
-    assert parameter == {"type": "array", "maxItems": card_schema.MAX_CARDS, "description": "Cards."}
-    assert items["properties"]["diff"] == card_schema.DEFINITION["inputs"]["diff"], "a diff is given as its input"
-    assert items["properties"]["review"] == card_schema.DEFINITION["inputs"]["review"], \
-        "a review is given as its input"
-    assert {**items, "properties": {**items["properties"], "diff": card_schema.CARD_SCHEMA["properties"]["diff"],
-                                    "review": card_schema.CARD_SCHEMA["properties"]["review"]}} \
-        == card_schema.CARD_SCHEMA, "the rest is the card as is"
-
-
 def test_fallback_markdown_shows_the_board_kinds():
     cards = card_schema.normalize_cards([
         {"type": "table", "title": "Top", "table": {"columns": ["Company", "Cap"],
@@ -240,21 +214,25 @@ def test_notes_never_change_what_is_kept():
         assert card_schema.normalize_cards(case["input"], []) == case["output"], case["name"]
 
 
-def test_follow_ups_are_plain_messages():
-    notes = []
-    kept = card_schema.normalize_next(["Make it $1,500", "make it $1,500", "/new", "!ls", "Read @notes.md",
-                                       "Two\nlines", "Run `ls`", "  Add a day in Sequoia ", 4, "x" * 300], notes)
-    assert kept == ["Make it $1,500", "Two lines", "Add a day in Sequoia", "x" * 200]
-    assert 'next[2]: "/new" isn\'t a plain message, left out' in notes
-    assert 'next[1]: "make it $1,500" is there twice, kept once' in notes
-
-
 def test_a_list_photo_that_isnt_https_is_said_to_be_left_out():
     notes = []
     card = {"type": "list", "list": [{"detail": "no title"},
                                      {"title": "X", "photo": {"url": "http://a.test/x.jpg", "source": "S"}}]}
     assert card_schema.normalize_cards([card], notes) == [{"type": "list", "list": [{"title": "X"}]}]
     assert notes[-1] == 'cards[0].list "X".photo: not https, left out', "named by title, not a moved place"
+
+
+def test_every_type_has_its_field_and_markdown():
+    fields = {"map": "places", "place": "places", "places": "places", "stats": "stats", "chart": "chart",
+              "weather": "weather", "comparison": "options", "steps": "steps", "media": "media",
+              "contact": "people", "status": "status", "table": "table", "timeline": "timeline",
+              "checklist": "checklist", "list": "list", "progress": "progress", "callout": "callout",
+              "diff": "diff", "review": "review", "composed": "sections"}
+    assert set(card_schema.CARD_SCHEMA["properties"]["type"]["enum"]) == set(fields)
+    for kind, field in fields.items():
+        assert card_schema._TYPE_FIELDS[kind][0] == field
+        assert field in card_schema.CARD_SCHEMA["properties"]
+    assert set(card_schema._INFO_MARKDOWN) == set(fields) - set(card_schema.PLACE_TYPES)
 
 
 def test_older_kinds_say_what_their_rules_left_out():
@@ -270,77 +248,3 @@ def test_older_kinds_say_what_their_rules_left_out():
     notes = []
     card_schema.normalize_cards([both], notes)
     assert 'cards[0].options "B".recommended: one option at most, left out' in notes
-    assert card_schema.normalize_next(None) == [] and card_schema.normalize_next("Hi") == []
-    assert card_schema.normalize_next(["a", "b", "c", "d", "e"]) == ["a", "b", "c", "d"]
-
-
-def test_layout_is_tabs_or_the_default():
-    assert card_schema.normalize_layout("TABS") == "tabs"
-    assert card_schema.normalize_layout("stack") is None and card_schema.normalize_layout("grid") is None
-
-
-def test_local_media_markdown_and_helpers():
-    cards = card_schema.normalize_cards([
-        {"type": "media", "title": "Screen", "source": {"name": "Browser"},
-         "media": [{"kind": "image", "url": "/opt/data/screenshots/step 1.png", "title": "Step 1", "mtime": 100},
-                   {"kind": "image", "url": "https://a.test/x.png", "title": "Remote"}]},
-        {"type": "composed", "title": "Run",
-         "sections": [{"items": [{"kind": "text", "text": "Working"},
-                                 {"kind": "image", "url": "MEDIA:/opt/data/cache/images/now.jpg", "label": "Now"}]}]},
-    ])
-    assert all(card_schema.has_local_media(card) for card in cards)
-    md = card_schema.fallback_markdown(cards)
-    assert "MEDIA:`/opt/data/screenshots/step 1.png`" in md
-    assert "Now: MEDIA:/opt/data/cache/images/now.jpg" in md
-    assert "- [Remote](https://a.test/x.png)" in md
-
-    # Windows drive paths and parentheses in screenshot filenames normalize cleanly and quote safely in Markdown.
-    win = card_schema.normalize_cards([
-        {"type": "media", "title": "Win", "source": {"name": "Desktop"},
-         "media": r"C:\Users\demo\.hermes\screenshots\Screenshot (1).png"},
-    ])
-    assert win[0]["media"][0]["url"] == "MEDIA:C:/Users/demo/.hermes/screenshots/Screenshot (1).png"
-    assert "MEDIA:`C:/Users/demo/.hermes/screenshots/Screenshot (1).png`" in card_schema.fallback_markdown(win)
-
-    # Overlong https URLs get a length-specific note rather than a format mismatch note.
-    notes = []
-    long_url = "https://example.com/" + "a" * 500 + ".png"
-    assert card_schema.normalize_cards([{"type": "media", "source": {"name": "Web"}, "media": [{"kind": "image", "url": long_url}]}], notes) == []
-    assert any("over 500 characters" in note for note in notes)
-
-    stripped = [card_schema.without_local_media(card) for card in cards]
-    assert stripped[0]["media"] == [{"kind": "image", "url": "https://a.test/x.png", "title": "Remote"}]
-    assert stripped[1]["sections"] == [{"items": [{"kind": "text", "text": "Working"}]}]
-    only_local = card_schema.normalize_cards([
-        {"type": "media", "source": {"name": "Browser"}, "media": "/opt/data/screenshots/only.png"},
-    ])[0]
-    assert card_schema.without_local_media(only_local) is None
-
-
-def test_without_local_media_keeps_a_parent_while_a_child_holds_something():
-    [card] = card_schema.normalize_cards([{"type": "composed", "sections": [
-        {"id": "tabs", "layout": "tabs", "items": []},
-        {"in": "tabs", "label": "Shot", "items": [{"kind": "image", "url": "MEDIA:/opt/data/screenshots/a.png"}]},
-        {"in": "tabs", "label": "Notes", "items": [{"kind": "text", "text": "Still here"}]},
-    ]}])
-    assert card_schema.without_local_media(card)["sections"] == [
-        {"id": "tabs", "layout": "tabs", "items": []},
-        {"in": "tabs", "label": "Notes", "items": [{"kind": "text", "text": "Still here"}]},
-    ]
-    only_shot = {**card, "sections": card["sections"][:2]}
-    assert card_schema.without_local_media(only_shot) is None
-
-
-def test_without_actions_keeps_a_parent_while_a_child_holds_something():
-    """Review on #1763: a room's card loses its fields; a tab whose other
-    elements stay keeps its parent, so no `in` names a section that went."""
-    [card] = card_schema.normalize_cards([{"type": "composed", "sections": [
-        {"id": "tabs", "layout": "tabs", "items": []},
-        {"in": "tabs", "label": "Form", "items": [{"kind": "field", "id": "f", "input": "text"},
-                                                 {"kind": "text", "text": "Fill me"}]},
-        {"in": "tabs", "label": "Only a field", "items": [{"kind": "field", "id": "g", "input": "text"}]},
-    ]}])
-    assert card_schema.without_actions(card)["sections"] == [
-        {"id": "tabs", "layout": "tabs", "items": []},
-        {"in": "tabs", "label": "Form", "items": [{"kind": "text", "text": "Fill me"}]},
-    ]

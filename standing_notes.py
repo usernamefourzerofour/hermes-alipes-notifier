@@ -2,9 +2,7 @@
 
 Some of what ``pre_llm_call`` adds to a turn is the same every turn: how
 progress-only replies work (notify_tool), what the phone shares here
-(conduit_first), when to
-draw a board (show_tool) and the
-workstream coordination rules (work_coord). Hermes keeps each turn's injected
+(conduit_first). Hermes keeps each turn's injected
 context: it stamps the exact bytes it sent on the user row as ``api_content``
 and replays them on every later request, so the provider's prompt cache stays
 warm (agent/turn_context.py on Hermes 0.21.1 and later; conversation_loop.py on
@@ -21,10 +19,9 @@ gets every note every turn, as before.
 
 A note's kind is its slot: the words every version of it opens with (by
 default its first SLOT_CHARS characters), or any other words they all hold
-that no other note does (show_tool.BOARD_RULE_SLOT). Only the newest copy of a slot
-counts, so a setting changed and changed back (Coordination: Ask, then Auto,
-then Ask again) is told again: the newest copy the chat holds is Auto's, and
-an older copy of Ask's further back proves nothing.
+that no other note does. Only the newest copy of a slot
+counts, so a setting changed and changed back is told again: an older copy
+further back proves nothing.
 """
 
 from __future__ import annotations
@@ -67,7 +64,7 @@ SEPARATOR = "\n\n"
 def whole_in(note: str, text: str) -> bool:
     """Whether *note* is in *text* as a block of its own: between blank lines
     or the text's ends, not as the start or the end of a longer block. A note
-    that shrank (the board rule once the last saved card template is deleted)
+    that shrank (a line of it taken out)
     is a prefix of its older copy, and must still be told again."""
     start = text.find(note)
     while start != -1:

@@ -400,7 +400,6 @@ def test_a_subagent_turn_leaves_the_report_alone(gateway, client):
 
 
 def test_the_turns_tools_hear_how_its_message_was_entered(gateway, client):
-    # conduit_show reads it: a typed message's chat has no call screen (hermes-conduit#1808).
     client.post(f"{BASE}/turn-surface", json=_report("iphone", "hi", "typed"))
     gateway.turn(CONDUIT, "hi")
     assert surfaces.turn_entry("stored-1") == "typed"

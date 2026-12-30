@@ -1006,7 +1006,7 @@ def test_register_adds_the_tool_and_its_skill():
                                     (name, path, description)))
     plugin.register(ctx)
     assert [tool["name"] for tool in tools] == ["conduit_call_user", "conduit_call_watch", "conduit_watch_report",
-                                                  "conduit_settings", "conduit_present", "conduit_show", "conduit_notify", "conduit_health",
+                                                  "conduit_settings", "conduit_present", "conduit_notify", "conduit_health",
                                                   "conduit_chat_done", "conduit_location", "conduit_maps", "conduit_calendar",
                                                   "conduit_phone", "conduit_contacts", "conduit_room",
                                                   "conduit_ask_owner", "conduit_free_busy", "conduit_ask_linked"]
@@ -1019,9 +1019,8 @@ def test_register_adds_the_tool_and_its_skill():
                and other["schema"]["name"] == other["name"] for other in tools)
     # Hermes' skill index shows each one's line, cut at 60 characters (issue 1868).
     assert all(line.startswith("Use ") and len(line) <= plugin_skills.INDEX_LIMIT for _, _, line in skills)
-    [(name, path), (boards_name, boards_path), (health_name, health_path), (location_name, location_path),
+    [(name, path), (health_name, health_path), (location_name, location_path),
      (calendar_name, calendar_path)] = [skill[:2] for skill in skills]
-    assert boards_name == "drawing-boards" and boards_path.read_text().startswith("---\nname: drawing-boards\n")
     assert location_name == "using-location" and location_path.is_file()
     assert name == "calling-the-user" and path.is_file()
     assert health_name == "reading-health-data" and health_path.read_text().startswith("---\nname: reading-health-data\n")
@@ -1046,7 +1045,7 @@ def test_a_hermes_without_the_display_fields_still_gets_the_tool(home, paired):
                                 register_cli_command=lambda **kwargs: None, register_tool=register_tool)
     plugin.register(ctx)
     assert [name for name, _ in tools] == ["conduit_call_user", "conduit_call_watch", "conduit_watch_report", "conduit_settings",
-                                           "conduit_present", "conduit_show", "conduit_notify", "conduit_health", "conduit_chat_done", "conduit_location", "conduit_maps", "conduit_calendar", "conduit_phone",
+                                           "conduit_present", "conduit_notify", "conduit_health", "conduit_chat_done", "conduit_location", "conduit_maps", "conduit_calendar", "conduit_phone",
                                            "conduit_contacts", "conduit_room", "conduit_ask_owner",
                                            "conduit_free_busy", "conduit_ask_linked"]
     handler = tools[0][1]
@@ -1325,28 +1324,6 @@ def test_the_next_turn_of_a_declined_calls_chat_hears_it_once(home, clock):
     assert plugin._pre_llm_call(session_id="rt-1", conversation_history=[]) is None
 
 
-def test_the_next_turn_hears_a_changed_checklist_once(home, monkeypatch):
-    from conduit_push import checklist_store
-
-    monkeypatch.setattr(plugin, "get_hermes_home", lambda: home)
-    checklist_store.ChecklistStore(home).save({"sessions": ["st-1", "rt-1"], "key": "packing", "title": "Packing",
-                                               "items": ["Hat", "Socks"], "ticked": ["Hat"]})
-    assert plugin._pre_llm_call(session_id="st-1", conversation_history=[]) == {"context": (
-        '[Conduit: the user changed the checklist "Packing" in this chat. Done: Hat; still to do: Socks.]')}
-    assert plugin._pre_llm_call(session_id="st-1", conversation_history=[]) is None
-
-
-def test_the_next_turn_hears_a_changed_interactive_card_once(home, monkeypatch):
-    from conduit_push import card_state_store
-
-    monkeypatch.setattr(plugin, "get_hermes_home", lambda: home)
-    card_state_store.CardStateStore(home).save({"sessions": ["st-1", "rt-1"], "key": "bagels", "title": "Bagels",
-                                                "state": [{"name": "servings", "number": 10}]})
-    assert plugin._pre_llm_call(session_id="rt-1", conversation_history=[]) == {"context": (
-        '[Conduit: the user changed the card "Bagels" in this chat. Now: servings 10.]')}
-    assert plugin._pre_llm_call(session_id="st-1", conversation_history=[]) is None
-
-
 @pytest.mark.parametrize("entry, ago, says", [
     ({"outcome": "missed", "title": "Deploy"}, 30, 'the phone call you placed just now went unanswered (about "Deploy")'),
     ({"outcome": "missed", "kind": "approval"}, 5 * 60, "the phone call you placed 5 minutes ago went unanswered "
@@ -1431,60 +1408,6 @@ def test_the_notes_tied_to_this_turn_run_when_the_budget_is_spent(monkeypatch):
     now[0] = 1000.0 + plugin.HOOK_BUDGET_S + 1
     assert plugin._run_notes(steps, 1000.0) == [None, "s", "v", None]
     assert ran == ["turn_surface", "voice"]
-
-
-def test_a_tap_note_is_never_lost_to_a_slow_turn(home, clock, monkeypatch):
-    # A tap is heard only on the turn of its message, so a slow turn must not
-    # be the one that drops it (it ran after the reactions step, which can
-    # wait 20 s on Hermes' store).
-    import test_composed_cards as cards
-
-    monkeypatch.setattr(plugin, "get_hermes_home", lambda: home)
-    cards.card_actions.TapStore(home).save(
-        {"sessions": ["rt-1"], "card": cards.EMAIL, "action": "send",
-         "values": {"to": "mei@example.com", "subject": "Friday!", "body": "See you"}})
-    monkeypatch.setattr(plugin, "HOOK_BUDGET_S", 0.05)
-    monkeypatch.setattr(plugin, "_voice_persona_note", lambda history: time.sleep(0.1))
-    message = "Send · Email to Mei"
-
-    first = plugin._pre_llm_call(session_id="rt-1", turn_id="t1", user_message=message)["context"]
-    assert "tap send" in first
-    # Told once: the turn after hears nothing of it.
-    monkeypatch.setattr(plugin, "_voice_persona_note", lambda history: None)
-    assert plugin._pre_llm_call(session_id="rt-1", turn_id="t2", user_message=message) is None
-
-
-def test_a_checklist_lock_held_elsewhere_costs_the_hook_a_moment_and_the_tick_comes_next_turn(home, monkeypatch):
-    from conduit_push import checklist_store
-
-    monkeypatch.setattr(plugin, "get_hermes_home", lambda: home)
-    monkeypatch.setattr(checklist_store, "LOCK_WAIT_S", 0.1)
-    store = checklist_store.ChecklistStore(home)
-    store.save({"sessions": ["rt-1"], "key": "packing", "title": "Packing", "items": ["Hat", "Socks"], "ticked": ["Hat"]})
-    lock_path = store.path.with_name(f".{store.path.name}.lock")
-    with open(lock_path, "a+b") as other, checklist_store._exclusive(other):  # another process, as far as flock can tell
-        started = time.monotonic()
-        assert plugin._pre_llm_call(session_id="rt-1", conversation_history=[]) is None
-        assert time.monotonic() - started < 2
-    assert "Packing" in plugin._pre_llm_call(session_id="rt-1", conversation_history=[])["context"]
-    assert plugin._pre_llm_call(session_id="rt-1", conversation_history=[]) is None
-
-
-def test_a_tap_lock_held_elsewhere_gives_up_without_hearing_the_tap_and_the_next_try_hears_it(home, monkeypatch):
-    import test_composed_cards as cards
-    from conduit_push import checklist_store
-
-    monkeypatch.setattr(checklist_store, "LOCK_WAIT_S", 0.1)
-    monkeypatch.setattr(cards.card_actions, "LOCK_WAIT_S", 0.1)
-    store = cards.card_actions.TapStore(home)
-    store.save({"sessions": ["rt-1"], "card": cards.EMAIL, "action": "send",
-                "values": {"to": "mei@example.com", "subject": "Friday!", "body": "See you"}})
-    with open(store.path.with_name(f".{store.path.name}.lock"), "a+b") as other, checklist_store._exclusive(other):
-        started = time.monotonic()
-        with pytest.raises(TimeoutError):
-            store.note("rt-1", "Send · Email to Mei")
-        assert time.monotonic() - started < 2
-    assert "tap send" in store.note("rt-1", "Send · Email to Mei")  # not stamped heard by the failed try
 
 
 def test_every_step_runs_inside_the_hooks_budget(home, clock, monkeypatch):

@@ -616,7 +616,7 @@ def exchange_present(body: Any) -> Dict[str, Any]:
     dashboard's auth is the boundary, as on every route here. A profile no
     phone has paired with the relay exchanges too: Conduit for desktop can't
     pair, and its exchange is what tells the plugin a Conduit uses the profile
-    (conduit_here.available, show_tool.available; notifier#1352, #1598)."""
+    (conduit_here.available; notifier#1352, #1598)."""
     module = _present_store()
     try:
         return module.PresentStore(core._calls_home()).exchange(body)

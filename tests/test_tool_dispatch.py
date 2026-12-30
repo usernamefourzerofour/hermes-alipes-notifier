@@ -36,7 +36,7 @@ def test_a_call_inside_a_tool_call_is_in_its_turn(monkeypatch):
     dispatch.run("cronjob_manage", {}, session_id="chat-1", own_rules=False)
     dispatch.run("cronjob_manage", {}, session_id="chat-2", own_rules=False)
     dispatch.run("cronjob_manage", {}, session_id="chat-1", turn_id="turn-9", own_rules=False)
-    dispatch.run("conduit_show", {}, session_id="chat-1")
+    dispatch.run("web_search", {}, session_id="chat-1")
     dispatch.note_turn("chat-1", "task-1", "")
     dispatch.run("cronjob_manage", {}, session_id="chat-1", own_rules=False)
     assert [ids.get("turn_id") for ids in seen] == ["turn-1", None, "turn-9", None, None]

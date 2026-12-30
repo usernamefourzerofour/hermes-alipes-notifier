@@ -2,8 +2,7 @@
 steps, media, contacts and statuses, and the board kinds (tables, timelines,
 checklists, lists, progress and callouts) Conduit draws natively, checked
 against the one schema both sides read (``cards/card-schema.json``). A set of
-cards from one conduit_show call is a board: it can be laid out as tabs and
-carry follow-ups (``normalize_layout``, ``normalize_next``).
+cards comes with a recorded voice call's turn (show_on_screen).
 
 Hermes fills in a card's facts (a place's name, where it is, a rating it
 found and where from; numbers, a forecast, the steps of a recipe); Conduit
@@ -44,11 +43,10 @@ test suites run, so the two can't drift:
   a live name is kept on the first card of a set that has it.
 
 With a ``notes`` list, normalizing also says what it dropped or cut and why,
-so conduit_show can hand the model exact errors to fix.
+for a caller that can hand the model exact errors to fix.
 
-The tool (agent process) and the dashboard (dashboard process, voice call
-turns) both use this module: the dashboard loads it by path, so it imports
-nothing from the plugin package.
+The dashboard loads this module by path, so it imports nothing from the
+plugin package.
 """
 
 from __future__ import annotations
@@ -80,74 +78,6 @@ DEFINITION: dict[str, Any] = _load()
 CARD_SCHEMA: dict[str, Any] = DEFINITION["card"]
 MAX_CARDS: int = DEFINITION["max_cards"]
 VERSION: int = DEFINITION["version"]
-
-
-def tool_parameter(description: str, extra: dict[str, Any] | None = None, *,
-                   fields_on_request: bool = False) -> dict[str, Any]:
-    """The ``cards`` parameter of a tool: a short list of cards. A diff card
-    takes its changes as ``inputs.diff`` (a patch, a patch file or two
-    texts), which normalizing reads into the card's diff, and a review card
-    its options as ``inputs.review`` (pages and pictures), which the tool
-    keeps on the host before normalizing (show_tool). ``extra`` adds
-    card types the tool fills in itself before normalizing (conduit_show's
-    saved templates), each named by its field.
-
-    With ``fields_on_request``, each card field says only what it is (its
-    kind and description, not what's inside it): the full shape is the
-    tool's to answer when asked (``field_shapes``), so a model pays for the
-    fields it fills, not for all of them on every request (notifier#1476)."""
-    properties = _card_properties(extra)
-    if fields_on_request:
-        properties = {name: (spec if name in WHOLE_FIELDS else _outline(spec)) for name, spec in properties.items()}
-    return {"type": "array", "maxItems": MAX_CARDS, "description": description,
-            "items": {**CARD_SCHEMA, "properties": properties}}
-
-
-# Card fields whose whole schema stays in the outline: small, and needed on every card.
-WHOLE_FIELDS = frozenset({"type", "title", "live", "ranked"})
-# What an outline keeps of a field's schema: what it is and its limits, never what's inside it.
-_OUTLINE_KEYS = ("type", "description", "enum", "maxItems", "minItems", "maxLength", "minimum", "maximum")
-
-
-def _card_properties(extra: dict[str, Any] | None = None) -> dict[str, Any]:
-    properties = {**CARD_SCHEMA["properties"], "diff": DEFINITION["inputs"]["diff"],
-                  "review": DEFINITION["inputs"]["review"], **(extra or {})}
-    if extra:
-        kind = properties["type"]
-        properties["type"] = {**kind, "enum": [*kind["enum"], *extra]}
-    return properties
-
-
-def _outline(spec: Any) -> Any:
-    """A field's schema without what's inside it. An array still says what
-    its items are (providers refuse an array without ``items``)."""
-    if not isinstance(spec, dict):
-        return spec
-    outline = {key: spec[key] for key in _OUTLINE_KEYS if key in spec}
-    if spec.get("type") == "array":
-        items = spec.get("items") if isinstance(spec.get("items"), dict) else {}
-        outline["items"] = {key: items[key] for key in ("type", "enum") if key in items} or {"type": "object"}
-    return outline
-
-
-def outlined_fields(extra: dict[str, Any] | None = None) -> list[str]:
-    """The card fields an outline leaves the inside of out, in schema order."""
-    return [name for name, spec in _card_properties(extra).items()
-            if name not in WHOLE_FIELDS and _outline(spec) != spec]
-
-
-def field_shapes(names: Any, extra: dict[str, Any] | None = None,
-                 notes: list[str] | None = None) -> dict[str, Any]:
-    """The whole schema of each card field in ``names``, by name. A name that
-    isn't a card field is left out, with a note."""
-    properties = _card_properties(extra)
-    shapes: dict[str, Any] = {}
-    for name in names if isinstance(names, list) else [names]:
-        if isinstance(name, str) and name in properties:
-            shapes[name] = properties[name]
-        elif notes is not None:
-            notes.append(f"card_fields: {name!r} isn't a card field, left out")
-    return shapes
 
 
 def normalize_cards(value: Any, notes: list[str] | None = None,
@@ -421,14 +351,6 @@ def clean_text(text: str) -> str:
     return _cleaned(text, "").strip()
 
 
-def clean_typed(text: str) -> str:
-    """What a user typed into a card's text field, as the card runtime's
-    cleanTyped keeps it: line breaks and the spaces at its ends stay, other
-    control characters become spaces and hidden ones are dropped."""
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    return "\n".join(_cleaned(line, "") for line in lines)
-
-
 def _clean_line(text: str) -> str:
     """Control characters become spaces; a hidden one becomes \ufffd, so a
     line of code shows where one was and a copied patch doesn't hide it."""
@@ -455,43 +377,9 @@ _TYPE_FIELDS = {"map": ("places", "route"), "place": ("places",), "places": ("pl
                 "progress": ("progress",), "callout": ("callout",), "diff": ("diff",), "review": ("review",),
                 "composed": ("sections", "frames", "state", "code")}
 PLACE_TYPES = ("map", "place", "places")
-# The information cards (plugin 0.46+), media and contacts, and statuses
-# (0.47+): a Conduit draws each group only when its exchange names it.
-INFO_TYPES = ("stats", "chart", "weather", "comparison", "steps")
-MEDIA_TYPES = ("media", "contact")
-LIVE_TYPES = ("status",)
-# Boards (plugin 0.128+): these kinds, more than LEGACY_MAX_CARDS cards in a
-# set, a layout and follow-ups.
-BOARD_TYPES = ("table", "timeline", "checklist", "list", "progress", "callout")
-BOARD_FEATURE = "board-cards"
-# Diffs (plugin 0.133+).
-DIFF_TYPES = ("diff",)
-DIFF_FEATURE = "diff-cards"
-# Composed cards, and buttons on any card (plugin 0.140+, issue 1946).
-COMPOSED_TYPES = ("composed",)
-COMPOSED_FEATURE = "composed-cards"
-# A composed card's state, code and bindings, the inputs and run buttons
-# they drive, and nested sections: drawn by a Conduit saying this.
-CARD_CODE_FEATURE = "card-code"
-# Options to look at and mark: a quick pick or a design review (plugin 0.147+).
-REVIEW_TYPES = ("review",)
-REVIEW_FEATURE = "review-cards"
-# Gateway-local images inside media and composed cards (notifier#1633, hermes-conduit#4701).
-# Charts and tables among a composed card's elements, the chart kinds past
-# the first four, and a chart's labels past 24 (schema version 9).
-CHARTS_FEATURE = "card-charts"
-_OLD_CHARTS = {"line": "line", "bar": "bar", "area": "area", "pie": "pie", "donut": "pie"}
-_OLD_LABELS = 24
-LOCAL_MEDIA_FEATURE = "local-card-media"
-LIVE_FRAMES_FEATURE = "live-card-frames"
 MEDIA_IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico")
 _LOCAL_MEDIA_BANNED = re.compile(r"[\"'`\\<>{}]")
 _WINDOWS_DRIVE_PATH = re.compile(r"^[A-Za-z]:[/\\]")
-FEATURE_TYPES = {"info-cards": INFO_TYPES, "media-cards": MEDIA_TYPES, "live-cards": LIVE_TYPES,
-                 BOARD_FEATURE: BOARD_TYPES, DIFF_FEATURE: DIFF_TYPES, COMPOSED_FEATURE: COMPOSED_TYPES,
-                 REVIEW_FEATURE: REVIEW_TYPES}
-# How many cards a Conduit without boards draws from a set.
-LEGACY_MAX_CARDS = 4
 # A phone number's characters, and an address with nothing that could end a
 # link or a header early, or add a header or recipient to its mailto: link.
 _PHONE = re.compile(r"^[0-9+\-(). ]+$")
@@ -702,13 +590,7 @@ _ELEMENT_NEEDS = {"text": ("text",), "metric": ("value",), "badge": ("text",), "
 _FIELD_EXTRAS = {"lines": ("text",), "placeholder": ("text",), "options": ("choice", "segmented"),
                  "min": ("number", "slider", "stepper"), "max": ("number", "slider", "stepper"),
                  "step": ("slider", "stepper")}
-# Inputs only a Conduit that runs card code draws, and what an older one draws instead.
-CODE_INPUTS = {"slider": "number", "stepper": "number", "segmented": "choice"}
-MAX_STATE = 24
 MAX_CHART_SERIES = 4
-# A heatmap's rows are its series (cards/card-schema.json).
-MAX_HEATMAP_ROWS = 12
-MAX_SECTIONS_FLAT = 8
 MAX_DEPTH = 3
 _JS_NAME = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
 # Words a state value or handler can't be called: JavaScript's reserved
@@ -1071,55 +953,6 @@ def plain_message(text: str) -> bool:
     return not (text[:1] in ("/", "!") or _NEXT_MENTION.search(text) or "`" in text)
 
 
-def has_actions(card: dict[str, Any]) -> bool:
-    """Whether a card holds buttons or fields (composed elements or actions)."""
-    return "actions" in card or any(element["kind"] in ("field", "button") for section in card.get("sections", [])
-                                    for element in section["items"])
-
-
-def without_actions(card: dict[str, Any], keep: tuple[str, ...] = ()) -> dict[str, Any] | None:
-    """The card with no buttons but those whose action is in ``keep``, and no
-    fields; a composed card with nothing else left is None."""
-    card = dict(card)
-    if "actions" in card:
-        actions = [button for button in card["actions"] if button["action"] in keep]
-        if actions:
-            card["actions"] = actions
-        else:
-            del card["actions"]
-    if "sections" in card:
-        sections = pruned_sections([{**section, "items": [
-            element for element in section["items"] if element["kind"] != "field"
-            and (element["kind"] != "button" or element["action"] in keep)]} for section in card["sections"]])
-        if not sections:
-            return None
-        card["sections"] = sections
-    return card
-
-
-def has_code(card: dict[str, Any]) -> bool:
-    """Whether a card holds what only a Conduit running card code draws:
-    state, code, a bind, an on, a run button, a slider, stepper or
-    segmented field, nested sections, or more sections than an older one
-    draws."""
-    if "state" in card or "code" in card:
-        return True
-    buttons = list(card.get("actions", []))
-    sections = card.get("sections", [])
-    if len(sections) > MAX_SECTIONS_FLAT:
-        return True
-    for section in sections:
-        if any(key in section for key in ("in", "id", "columns", "label")) or \
-                section.get("layout") in ("grid", "tabs") or not section["items"]:
-            return True
-        for element in section["items"]:
-            if "bind" in element or "on" in element or element.get("input") in CODE_INPUTS:
-                return True
-            if element["kind"] == "button":
-                buttons.append(element)
-    return any("bind" in button or button["action"] == "run" for button in buttons)
-
-
 def _without_handlers(card: dict[str, Any], notes: list[str] | None = None, path: str = "card") -> dict[str, Any]:
     """The card with no on and no run button: what's left when no code runs."""
     def button_kept(button: dict[str, Any]) -> bool:
@@ -1172,130 +1005,6 @@ def _without_binds(card: dict[str, Any], notes: list[str] | None = None, path: s
                                   if element["kind"] != "table" or element["table"]["rows"]]}
             for section in card["sections"]])
     _note(notes, f"{path}: bind needs state or code on the card, left out")
-    return card
-
-
-def without_code(card: dict[str, Any], keep_layout: bool = False) -> dict[str, Any] | None:
-    """The card as a Conduit that doesn't run card code draws it: no state,
-    code, bind, on or run buttons, sliders and steppers as number fields and
-    segmented as a choice, every section at the top as a row or a column,
-    the first eight kept (with ``keep_layout``, the sections stay as they
-    are). What's written in each element is its starting value, so the card
-    still reads right. A composed card with nothing left is None."""
-    card = {key: value for key, value in card.items() if key not in ("state", "code")}
-
-    def plain(element: dict[str, Any]) -> dict[str, Any] | None:
-        # A table with no rows stood only for the ones its bind would bring.
-        if element.get("action") == "run" or (element.get("kind") == "table" and not element["table"]["rows"]):
-            return None
-        element = {key: value for key, value in element.items() if key not in ("bind", "on")}
-        if element.get("input") in CODE_INPUTS:
-            element["input"] = CODE_INPUTS[element["input"]]
-            element.pop("step", None)
-        return element
-
-    if "actions" in card:
-        actions = [kept for kept in (plain(button) for button in card["actions"]) if kept is not None]
-        if actions:
-            card["actions"] = actions
-        else:
-            del card["actions"]
-    if "sections" in card:
-        sections = []
-        for section in card["sections"]:
-            items = [kept for kept in (plain(element) for element in section["items"]) if kept is not None]
-            if keep_layout:
-                sections.append({**section, "items": items})
-                continue
-            if not items:
-                continue
-            flat = {key: value for key, value in section.items() if key in ("layout", "more")}
-            if flat.get("layout") == "grid":
-                flat["layout"] = "row"
-            elif flat.get("layout") == "tabs":
-                flat["layout"] = "column"
-            sections.append({**flat, "items": items})
-        if not keep_layout:
-            sections = sections[:MAX_SECTIONS_FLAT]
-        if not sections:
-            return None
-        card["sections"] = sections
-    return card
-
-
-def _old_chart(chart: dict[str, Any]) -> bool:
-    return chart["kind"] in ("line", "bar", "area", "pie") and len(chart["labels"]) <= _OLD_LABELS
-
-
-def has_charts(card: dict[str, Any]) -> bool:
-    """Whether the card needs a Conduit that says CHARTS_FEATURE."""
-    if "chart" in card and not _old_chart(card["chart"]):
-        return True
-    return any(element["kind"] in ("chart", "table") for section in card.get("sections", []) for element in section["items"])
-
-
-def without_charts(card: dict[str, Any]) -> dict[str, Any]:
-    """The card as a Conduit from before card-charts draws it: a chart of a
-    newer kind as bars, its labels thinned to what one held, and a chart or a
-    table inside a composed card as its words, in the same place."""
-    card = dict(card)
-    if "chart" in card and not _old_chart(card["chart"]):
-        chart = card["chart"]
-        count = len(chart["labels"])
-        keep = range(count) if count <= _OLD_LABELS else \
-            sorted({round(index * (count - 1) / (_OLD_LABELS - 1)) for index in range(_OLD_LABELS)})
-        card["chart"] = {**chart, "kind": _OLD_CHARTS.get(chart["kind"], "bar"),
-                         "labels": [chart["labels"][index] for index in keep],
-                         "series": [{**line, "values": [line["values"][index] for index in keep]}
-                                    for line in chart["series"][:MAX_CHART_SERIES]]}
-    if "sections" in card:
-        card["sections"] = [{**section, "items": [_data_words(element) if element["kind"] in ("chart", "table") else element
-                                                  for element in section["items"]]} for section in card["sections"]]
-    return card
-
-
-def _data_words(element: dict[str, Any]) -> dict[str, Any]:
-    """A chart or a table as a text element."""
-    if element["kind"] == "table":
-        rows = [", ".join(row) for row in [element["table"]["columns"], *element["table"]["rows"]]]
-    else:
-        chart = element["chart"]
-        unit = f" {chart['unit']}" if chart.get("unit") else ""
-        rows = [f"{label}: " + ", ".join(_number(line["values"][index]) for line in chart["series"]) + unit
-                for index, label in enumerate(chart["labels"])]
-    text = "; ".join(rows)
-    if element.get("label"):
-        text = f"{element['label']}: {text}"
-    return {"kind": "text", "text": text if len(text) <= 500 else text[:499].rstrip() + "\u2026"}
-
-
-def has_local_media(card: dict[str, Any]) -> bool:
-    """Whether a card holds any gateway-local MEDIA: image."""
-    if any(is_local_media(item["url"]) for item in card.get("media", [])):
-        return True
-    if any(is_local_media(frame["url"]) for frame in card.get("frames", [])):
-        return True
-    return any(element["kind"] == "image" and is_local_media(element["url"])
-               for section in card.get("sections", []) for element in section["items"])
-
-
-def without_local_media(card: dict[str, Any]) -> dict[str, Any] | None:
-    """The card with gateway-local MEDIA: images removed; None if nothing is left."""
-    card = dict(card)
-    card.pop("frames", None)
-    if "media" in card:
-        kept = [item for item in card["media"] if not is_local_media(item["url"])]
-        if not kept:
-            return None
-        card["media"] = kept
-    if "sections" in card:
-        sections = pruned_sections([{**section, "items": [
-            element for element in section["items"]
-            if not (element["kind"] == "image" and is_local_media(element["url"]))]}
-            for section in card["sections"]])
-        if not sections:
-            return None
-        card["sections"] = sections
     return card
 
 
@@ -1380,41 +1089,6 @@ def _review_rules(review: dict[str, Any], path: str, notes: list[str] | None = N
 # Follow-ups a tap sends as the user's message: never a command, a file
 # reference or a shell line, so a tap can only ever ask.
 _NEXT_MENTION = re.compile(r"@[\w/.~]")
-NEXT_SCHEMA: dict[str, Any] = DEFINITION["board"]["next"]
-LAYOUT_SCHEMA: dict[str, Any] = DEFINITION["board"]["layout"]
-
-
-def normalize_next(value: Any, notes: list[str] | None = None) -> list[str]:
-    """The follow-ups worth offering under a set of cards (the board's
-    rules): each item checked as the schema's text, the ones that aren't a
-    plain message and repeats dropped, then the first maxItems kept."""
-    if not isinstance(value, list):
-        if value is not None:
-            _note(notes, "next: not a list of messages, left out")
-        return []
-    limit = NEXT_SCHEMA["maxItems"]
-    kept: list[str] = []
-    for index, raw in enumerate(value):
-        text = _normalize(NEXT_SCHEMA["items"], raw, f"next[{index}]", notes)
-        if text is _INVALID:
-            continue
-        if not plain_message(text):
-            _note(notes, f"next[{index}]: \"{text}\" isn't a plain message, left out")
-            continue
-        if text.lower() in (other.lower() for other in kept):
-            _note(notes, f"next[{index}]: \"{text}\" is there twice, kept once")
-            continue
-        if len(kept) == limit:
-            _note(notes, f"next: at most {limit}, the rest were left out")
-            break
-        kept.append(text)
-    return kept
-
-
-def normalize_layout(value: Any, notes: list[str] | None = None) -> str | None:
-    """tabs, or None for the default stack."""
-    layout = _normalize(LAYOUT_SCHEMA, value, "layout", notes) if value is not None else _INVALID
-    return "tabs" if layout == "tabs" else None
 
 
 def _is_https(url: str) -> bool:
@@ -1504,13 +1178,6 @@ _ONE_SERIES = ("pie", "donut", "waterfall", "histogram")
 _TWO_SERIES = {"scatter": MAX_CHART_SERIES, "range": 2}
 
 
-def max_series(kind: str) -> int:
-    """How many series a chart of this kind draws."""
-    if kind in _ONE_SERIES:
-        return 1
-    return MAX_HEATMAP_ROWS if kind == "heatmap" else _TWO_SERIES.get(kind, MAX_CHART_SERIES)
-
-
 _NO_SERIES = ("no series has one value per label (a pie, donut or histogram needs one, never negative; "
               "scatter and range need two)")
 
@@ -1549,12 +1216,6 @@ MAX_COMPARED_TEXT = 20_000
 # them; past either, the card says how many more and the model hears why.
 MAX_DIFF_LINES = 20_000
 MAX_DIFF_LINE_CHARS = 1000
-# A diff short enough for the card to carry whole (the chat's history, and
-# so the model's context, holds it); a longer one is kept on the host and
-# the card lists its files (``answer_diff``).
-INLINE_DIFF_LINES = 150
-INLINE_DIFF_FILES = 20
-ANSWER_DIFF_FILES = 100
 DIFF_ID = re.compile(r"cd-[0-9a-f]{16}")
 _HUNK_HEAD = re.compile(r"^@@+ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@+ ?(.*)$")
 _DIFF_INPUTS = ("patch", "patch_file", "before", "after")
@@ -1879,26 +1540,6 @@ def _kept(files: list[dict[str, Any]]) -> tuple[dict[str, Any], list[str]]:
 def diff_lines(diff: dict[str, Any]) -> int:
     """How many lines a diff's hunks hold."""
     return sum(len(hunk["lines"]) for file in diff["files"] for hunk in file.get("hunks", []))
-
-
-def carries_whole(diff: dict[str, Any]) -> bool:
-    """Whether a card can carry this diff whole."""
-    return diff_lines(diff) <= INLINE_DIFF_LINES and len(diff["files"]) <= INLINE_DIFF_FILES
-
-
-def answer_diff(diff: dict[str, Any], diff_id: str | None) -> dict[str, Any]:
-    """What a card carries of a diff too long to carry whole: its files
-    (the first ANSWER_DIFF_FILES) without their hunks, the totals, and the
-    id the host keeps the whole diff under (none when it couldn't)."""
-    files = [{key: value for key, value in file.items() if key != "hunks"}
-             for file in diff["files"][:ANSWER_DIFF_FILES]]
-    answer: dict[str, Any] = {"files": files, "added": diff["added"], "removed": diff["removed"]}
-    more = diff.get("more_files", 0) + max(0, len(diff["files"]) - ANSWER_DIFF_FILES)
-    if more:
-        answer["more_files"] = more
-    if diff_id:
-        answer["id"] = diff_id
-    return answer
 
 
 # --- Markdown, for a screen or client that doesn't draw cards -----------------
@@ -2485,22 +2126,3 @@ _ENTITIES = {c: f"&#{ord(c)};" for c in "\\[]"}
 def _escape(text: str) -> str:
     return re.sub(r"([`*_<>|$])|([\\\[\]])",
                   lambda m: "\\" + m.group(1) if m.group(1) else _ENTITIES[m.group(2)], text)
-
-
-def open_fence(text: str) -> str | None:
-    """The code fence a Markdown text leaves open at its end, if any; a
-    composed card's mono element (inline code fenced on its own line, opened
-    and closed there) is no fence. The tap note's clip and the answer's
-    (present_store.clip_markdown) both read it."""
-    fence = None
-    for line in text.split("\n"):
-        run = re.match(r"`{3,}", line)
-        if not run:
-            continue
-        rest = line[len(run.group()):]
-        if fence is None:
-            if not (rest.strip() and rest.rstrip().endswith(run.group())):
-                fence = run.group()
-        elif run.group() == fence and not rest.strip():
-            fence = None
-    return fence

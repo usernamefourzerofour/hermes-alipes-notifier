@@ -339,8 +339,8 @@ def _take_for_authority(session_id: Any, message: Any, clock: Callable[[], float
 
 
 # How the message of each chat's running turn was entered, by the session id
-# its hooks and tools are given: conduit_show puts a card on a call's screen
-# only for a turn that wasn't typed (hermes-conduit#1808). The turn's hook
+# its hooks and tools are given: a tool that answers for the
+# ear can tell a turn that wasn't typed (hermes-conduit#1808). The turn's hook
 # writes it and the turn's tools read it, both in the agent's process.
 _turn_entries: "dict[str, Optional[str]]" = {}
 _turn_entries_lock = threading.Lock()

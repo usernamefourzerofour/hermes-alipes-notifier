@@ -234,7 +234,7 @@ def test_a_go_prompt_goes_only_to_a_conduit_that_can_open_maps(store, clock):
     assert answered["status"] == "confirmed" and answered["device"] == PHONE
     # A Conduit that said so long ago doesn't count any more.
     assert store.has_feature("maps-navigate")
-    clock.now += store_module.CARD_DEVICE_RECENT_S
+    clock.now += store_module.DEVICE_RECENT_S
     assert not store.has_feature("maps-navigate")
 
 
@@ -252,35 +252,6 @@ def test_every_feature_the_phone_sends_is_kept(store):
         assert store.has_feature(name), name
     # Room for many more before the bound bites.
     assert store_module.MAX_FEATURES >= 2 * len(SHIPPED_FEATURES)
-
-
-def test_an_install_not_used_for_days_doesnt_hold_back_a_feature(store, clock):
-    # .52, 2026-11-04: old iPads and an old iPhone, last used days ago, kept
-    # boards off for the phone in use.
-    store.exchange({"installation_id": IPAD, "features": ["chat-cards"], "results": []})
-    clock.now += store_module.FEATURE_DEVICE_RECENT_S - 1
-    store.exchange({"installation_id": PHONE, "features": ["chat-cards", "board-cards"], "results": []})
-    assert not store.has_feature_everywhere("board-cards"), "an old install used lately still counts"
-    clock.now += 2
-    store.exchange({"installation_id": PHONE, "features": ["chat-cards", "board-cards"], "results": []})
-    assert store.has_feature_everywhere("board-cards")
-
-
-def test_an_older_build_used_lately_doesnt_hold_back_a_feature(store, clock):
-    # .52, 2026-11-09: a 2.3.0 iPad opened minutes before kept review cards
-    # off the 2.4.0 phone; it shows less until it updates.
-    store.exchange({"installation_id": IPAD, "app_version": "2.3.0", "features": ["chat-cards"], "results": []})
-    store.exchange({"installation_id": PHONE, "app_version": "2.4.0",
-                    "features": ["chat-cards", "review-cards"], "results": []})
-    assert store.has_feature_everywhere("review-cards")
-    # Two installs on the newest build both count, and one with no version
-    # beside a versioned one is older.
-    store.exchange({"installation_id": IPAD, "app_version": "2.4", "features": ["chat-cards"], "results": []})
-    assert not store.has_feature_everywhere("review-cards"), "the same build that can't still counts"
-    store.exchange({"installation_id": IPAD, "app_version": "", "features": ["chat-cards"], "results": []})
-    assert store.has_feature_everywhere("review-cards")
-    store.exchange({"installation_id": IPAD, "app_version": "2.10.0", "features": ["chat-cards"], "results": []})
-    assert not store.has_feature_everywhere("review-cards"), "2.10 is newer than 2.4"
 
 
 def test_a_malformed_exchange_is_refused(store):
@@ -539,7 +510,7 @@ def test_the_route_refuses_a_malformed_exchange(route_home):
 
 def test_a_profile_no_phone_paired_exchanges_and_counts_as_used(route_home):
     # Conduit for desktop can't pair with the relay: its exchange is how the
-    # plugin learns a Conduit uses the profile (conduit_here, show_tool; #1598).
+    # plugin learns a Conduit uses the profile (conduit_here; #1598).
     (route_home / "conduit-push.json").unlink()
     answer = _http().post(f"{BASE}/present/exchange", json={"installation_id": "desktop-install-1",
                                                            "device": "Conduit for desktop", "features": ["chat-cards"]})
@@ -555,7 +526,7 @@ def test_a_conduit_not_seen_for_30_days_no_longer_counts_as_used(tmp_path):
     assert store.used_recently() is False
     store.exchange({"installation_id": PHONE})
     assert store.used_recently() is True
-    now[0] += store_module.CARD_DEVICE_RECENT_S + 1
+    now[0] += store_module.DEVICE_RECENT_S + 1
     assert store.used_recently() is False
     assert store.has_device(), "kept until DEVICE_TTL_S, so its answers still land"
 

@@ -30,7 +30,6 @@ provides_tools:
   - conduit_watch_report
   - conduit_settings
   - conduit_present
-  - conduit_show
   - conduit_notify
   - conduit_chat_done
   - conduit_health

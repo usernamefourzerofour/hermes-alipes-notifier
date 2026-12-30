@@ -1,5 +1,5 @@
 """Standing guidance is told once while the chat's replayed context holds it (notifier#1476)."""
-from test_turn_surface import BASE, CONDUIT, PAGE, _report, client, gateway, plugin, progress_gateway, surfaces  # noqa: F401
+from test_turn_surface import CONDUIT, client, gateway, plugin, progress_gateway  # noqa: F401
 
 standing = plugin.standing_notes
 
@@ -55,31 +55,13 @@ def test_only_the_newest_copy_of_a_note_counts():
 
 
 def test_a_note_that_shrank_to_a_prefix_of_its_older_copy_is_told_again():
-    # The board rule loses its saved-templates line when the last template is
-    # deleted: the new rule is a prefix of the replayed one, not a copy of it.
+    # A rule that loses its last line is a prefix of the replayed one, not a copy of it.
     rule = "[Conduit: draw a board when it helps.]"
     told = standing.told_by([f"hi\n\n{rule}\n[Your saved card templates: weekly.]\n\n[Conduit: other.]"])
     assert told(rule)  # a part of a block is still found, for the browser how-to
     assert standing.unless_told(rule, told) == rule
     told = standing.told_by([f"hi\n\n{rule}\n\n[Conduit: other.]", f"hi\n\n{rule}"])
     assert standing.unless_told(rule, told) is None
-
-
-def test_the_real_board_rule_is_told_again_once_its_last_template_is_deleted(monkeypatch):
-    # The shape the review found (#1502): the board rule with its saved-templates
-    # line, then without it once the last template is gone.
-    show = plugin.show_tool
-    names = ["weekly"]
-    monkeypatch.setattr(show.card_templates, "TemplateStore",
-                        lambda _home: type("Store", (), {"names": lambda self: list(names)})())
-    with_templates = show._with_templates(show.BOARD_RULE)
-    assert with_templates.startswith(show.BOARD_RULE + "\n[Your saved card templates")
-    told = standing.told_by([f"earlier message\n\n{with_templates}"])
-    assert standing.unless_told(with_templates, told) is None
-    names.clear()
-    bare = show._with_templates(show.BOARD_RULE)
-    assert bare == show.BOARD_RULE
-    assert standing.unless_told(bare, told) == bare, "the shorter rule corrects the replayed one"
 
 
 def test_a_told_check_that_raises_keeps_the_note():
@@ -115,13 +97,11 @@ def test_changed_guidance_is_told_again(progress_gateway, monkeypatch):
         "[Conduit: a reworded progress note.]"
 
 
-def test_conduit_first_computer_and_board_are_standing(progress_gateway, monkeypatch):
+def test_conduit_first_and_progress_are_standing(progress_gateway, monkeypatch):
     gateway = progress_gateway
     monkeypatch.setattr(plugin.conduit_first, "note", lambda: "[Conduit: the user's iPhone shares X.]")
-    monkeypatch.setattr(plugin, "_board_rule", lambda *_args, **_kw: "[Conduit draws boards.]")
     first = gateway.turn(CONDUIT, "first")
-    for note in ("[Conduit: the user's iPhone shares X.]",
-                 "[Conduit draws boards.]", plugin.notify_tool.PROGRESS_NOTE):
+    for note in ("[Conduit: the user's iPhone shares X.]", plugin.notify_tool.PROGRESS_NOTE):
         assert first.count(note) == 1
     assert gateway.turn(CONDUIT, "second", conversation_history=_replayed(first)) == ""
     # Only the one that changed comes back.
@@ -132,52 +112,7 @@ def test_conduit_first_computer_and_board_are_standing(progress_gateway, monkeyp
 
 def test_news_of_the_turn_is_never_held_back(progress_gateway, monkeypatch):
     gateway = progress_gateway
-    monkeypatch.setattr(plugin, "_checklist_note", lambda _session: "[Conduit: the user reacted 👍.]")
+    monkeypatch.setattr(plugin, "_room_chat_note", lambda _session: "[Conduit: about the room.]")
     first = gateway.turn(CONDUIT, "first")
     second = gateway.turn(CONDUIT, "second", conversation_history=_replayed(first))
-    assert second == "[Conduit: the user reacted 👍.]"
-
-
-def test_switching_proactive_boards_off_again_tells_the_default_rule_again():
-    show = plugin.show_tool
-    slot = show.BOARD_RULE_SLOT
-    # The last pair: switched on from Hermes Desktop, then off and back in Conduit.
-    for default, proactive in ((show.BOARD_RULE, show.PROACTIVE_BOARD_RULE),
-                               (show.REPLY_HTML_BOARD_RULE, show.REPLY_HTML_PROACTIVE_BOARD_RULE),
-                               (show.DESKTOP_BOARD_RULE, show.DESKTOP_PROACTIVE_BOARD_RULE),
-                               (show.BOARD_RULE, show.DESKTOP_PROACTIVE_BOARD_RULE)):
-        # Newest first: the default rule, then the setting switched on.
-        told = standing.told_by(["again\n\n" + proactive, "hi\n\n" + default])
-        assert standing.unless_told(proactive, told, slot=slot) is None
-        assert standing.unless_told(default, told, slot=slot) == default
-
-
-def test_the_hook_tells_the_default_rule_after_proactive_boards_goes_off(monkeypatch):
-    show = plugin.show_tool
-    told = standing.told_by(["again\n\n" + show.PROACTIVE_BOARD_RULE, "hi\n\n" + show.BOARD_RULE])
-    monkeypatch.setattr(plugin, "_board_rule", lambda _platform, _session: show.BOARD_RULE)
-    assert plugin._untold_board_rule("tui", "chat", told) == show.BOARD_RULE
-
-
-def test_the_hook_says_when_a_turn_is_spoken(monkeypatch):
-    heard = []
-    monkeypatch.setattr(plugin.turn_surface, "woken", lambda session: session == "woken")
-    monkeypatch.setattr(plugin, "_turn_source", lambda _platform, _session: "conduit")
-    monkeypatch.setattr(plugin.show_tool, "board_rule", lambda _source, desktop_half, spoken: heard.append(spoken))
-    for entry, in_call in (("typed", False), ("typed", True), ("spoken", False), (None, True), (None, False)):
-        monkeypatch.setattr(plugin.turn_surface, "turn_entry", lambda _session, entry=entry: entry)
-        monkeypatch.setattr(plugin.calls, "in_call", lambda in_call=in_call: in_call)
-        plugin._board_rule("tui", "chat")
-    assert heard == [False, False, True, True, False]
-    # A work update runs in the chat, call or no call.
-    monkeypatch.setattr(plugin.calls, "in_call", lambda: True)
-    plugin._board_rule("tui", "woken")
-    assert heard[-1] is False
-
-
-def test_only_a_conduit_turn_hears_what_wasnt_drawn(monkeypatch):
-    history = [{"role": "assistant", "content": "```ui\n<Card><Text>a</Text><Nope /></Card>\n```"}]
-    monkeypatch.setattr(plugin.turn_surface, "woken", lambda session_id: False)
-    for source, told in (("conduit", True), ("desktop", False), (None, False)):
-        monkeypatch.setattr(plugin, "_turn_source", lambda platform, session_id, source=source: source)
-        assert bool(plugin._ui_card_note(history, "tui", "s")) is told
+    assert second == "[Conduit: about the room.]"

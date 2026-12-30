@@ -1001,9 +1001,6 @@ def _desktop_directive(match: re.Match) -> str:
     if name == "preview":
         path = (attributes.get("file") or "").strip()
         return f'MEDIA:"{path}"' if path and '"' not in path else match.group(0)
-    if name == "conduit-board":
-        # conduit_show's board in a Desktop chat (show_tool), one of ours.
-        return "🗂 Board"
     plugin = "hermes-rich-ui" if name == "richui" else name
     return f"🗂 {plugin} card"
 
@@ -1145,47 +1142,6 @@ def page_end(lines: list[str], start: int) -> int:
         return end
 
 
-# A reply's ``ui`` block (card_markup) is a card Conduit draws there.
-_UI_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*ui[ \t]*$", re.IGNORECASE)
-_UI_CARD = re.compile(r"<Card\b", re.IGNORECASE)
-_UI_TITLE = re.compile(r"""<Card\b[^>]*?\btitle=(?:"([^"\n]{1,120})"|'([^'\n]{1,120})')""", re.IGNORECASE)
-
-
-def ui_cards_said(text: str) -> str:
-    """``text`` with each ``ui`` block as the card it draws, by its title."""
-    if "ui" not in text.lower():
-        return text
-    lines = text.split("\n")
-    out: list[str] = []
-    index = 0
-    fence: str | None = None
-    while index < len(lines):
-        line = lines[index]
-        index += 1
-        found = _PAGE_FENCE.match(line)
-        if fence:
-            if found and found.group(1)[0] == fence[0] and len(found.group(1)) >= len(fence):
-                fence = None
-        elif found and _UI_FENCE.match(line.rstrip("\r")):
-            markup = []
-            while index < len(lines):
-                closing = _PAGE_FENCE.match(lines[index])
-                index += 1
-                if closing and closing.group(1)[0] == found.group(1)[0] and len(closing.group(1)) >= len(found.group(1)):
-                    break
-                markup.append(lines[index - 1])
-            written = "\n".join(markup)
-            # Only the first Card tag, so a long broken block is read once.
-            card = _UI_CARD.search(written)
-            title = _UI_TITLE.match(written, card.start()) if card else None
-            out.append(f"🗂 {title.group(1) or title.group(2)}" if title else "🗂 Card")
-            continue
-        elif found:
-            fence = found.group(1)
-        out.append(line)
-    return "\n".join(out)
-
-
 def pages_said(text: str, said: str = _PAGE_SAID) -> str:
     """``text`` with each page outside a code fence as ``said``."""
     if "<" not in text:
@@ -1288,7 +1244,7 @@ def plain_text(value: Any) -> str:
     lines: list[str] = []
     fenced = False
     # A page the reply wrote is said to be one, and its tags go (pages_said).
-    for line in pages_said(ui_cards_said(value)).splitlines():
+    for line in pages_said(value).splitlines():
         if _FENCE.match(line):
             fenced = not fenced
             continue
@@ -1309,6 +1265,8 @@ def plain_text(value: Any) -> str:
     return _Plain("\n".join(lines).strip())
 
 
+# A card's block in a confirm's preview: a push can't show it, so the user goes to the panel.
+_UI_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*ui[ \t]*$", re.IGNORECASE)
 # The longest confirm prompt a push shows whole: an approval's command's limit.
 MAX_PUSH_CONFIRM_CHARS = 600
 _CONFIRM_STRONG = re.compile(r"(?<!\S)\*\*(?=\S)([^*`]+?)(?<=\S)\*\*(?=[\s.,:;!?]|$)")

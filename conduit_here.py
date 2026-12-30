@@ -4,8 +4,8 @@ Conduit can act on (notifier#1476).
 A tool Hermes offers costs its schema on every request (or a catalog line
 under Tool Search), so a tool that does nothing without Conduit is offered
 only once a Conduit is here: paired with the relay (client.load_state), or a
-Conduit, the desktop app included, that can't pair has exchanged prompts and
-cards with this profile in the last 30 days (present_store). Never raises: Hermes calls a tool's
+Conduit, the desktop app included, that can't pair has exchanged prompts
+with this profile in the last 30 days (present_store). Never raises: Hermes calls a tool's
 check on every turn.
 """
 

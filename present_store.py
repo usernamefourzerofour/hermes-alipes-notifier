@@ -13,13 +13,6 @@ answer. The agent reads it with the tool and does (or doesn't do) the action
 itself. An answer the agent hasn't seen yet stays unreported until the tool
 returns it once.
 
-The same exchange carries the cards ``conduit_show`` puts on the screen of
-a voice call (a table, steps, a chart): short-lived, shown once by a phone
-that says it can (feature ``show-cards``), never answered. A card can carry
-rich cards (maps and places, ``card_schema``) beside its Markdown; a phone
-that doesn't draw them shows the Markdown. ``fallback`` marks Markdown that
-is only the cards' own text, which a phone that draws them leaves out.
-
 State lives in the profile's ``conduit-present.json`` beside the pairing
 state. The tool (agent process) and the dashboard route (dashboard process)
 both use this module: the dashboard loads it by path, so it imports nothing
@@ -28,7 +21,6 @@ from the plugin package.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import re
@@ -112,28 +104,9 @@ MAX_DEVICES = 8
 MAX_WAITING = 20
 MAX_PROMPTS = 50
 MAX_RESULTS = 40
-# Cards conduit_show puts on a call's screen: how long a phone may still pick
-# one up, how many are kept, and how many Hermes may show an hour.
-CARD_TTL_S = 10 * 60
-MAX_CARDS = 20
-CARDS_PER_HOUR = 60
-MAX_CARD_TITLE_CHARS = 80
-MAX_CARD_MARKDOWN_CHARS = 8000
-# What a phone that shows cards says it can do, and how recently it must have
-# exchanged for Hermes to count on it (a phone in a voice conversation
-# exchanges at least every reply).
-SHOW_FEATURE = "show-cards"
-SHOW_DEVICE_RECENT_S = 6 * 3600
-# What a Conduit that draws cards in chats says. Cards a feature names
-# (info-cards…) stay in a chat's history, which any of the user's Conduits may
-# open, so they need every Conduit that draws cards and exchanged within this
-# long to say it draws them.
-CHAT_CARDS_FEATURE = "chat-cards"
-CARD_DEVICE_RECENT_S = 30 * 24 * 3600
-# A feature every Conduit must say (board-cards, room-boards…) counts only the
-# Conduits used this recently, so an old install left on a drawer iPad doesn't
-# hold back boards on the phone in use (Eric, 2026-11-04: three days).
-FEATURE_DEVICE_RECENT_S = 3 * 24 * 3600
+# How recently a Conduit must have exchanged for what it says it can do to
+# count.
+DEVICE_RECENT_S = 30 * 24 * 3600
 # How often an unchanged phone's last-seen time is refreshed.
 SEEN_REFRESH_S = 60
 DEFAULT_TTL_MINUTES = 30
@@ -159,21 +132,6 @@ _SESSION_KEY_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _PUBLIC = ("id", "title", "preview", "action_label", "spoken_yes", "session_id", "created_at", "expires_at")
 
 _thread_lock = threading.Lock()
-
-
-_BUILD = re.compile(r"\s*(\d+(?:\.\d+){0,3})")
-
-
-def _build(version: Any) -> tuple[int, ...] | None:
-    """A Conduit's app version as numbers to compare ("2.4.0" -> (2, 4, 0)),
-    trailing zeros dropped so 2.4 and 2.4.0 match; None when it has none."""
-    match = _BUILD.match(version) if isinstance(version, str) else None
-    if not match:
-        return None
-    parts = [int(part) for part in match.group(1).split(".")]
-    while len(parts) > 1 and parts[-1] == 0:
-        parts.pop()
-    return tuple(parts)
 
 
 class PresentError(ValueError):
@@ -237,13 +195,7 @@ class PresentStore:
             kept = {prompt["id"] for prompt in [prompt for prompt in shown if not _elsewhere(prompt)][-MAX_WAITING:]
                     + [prompt for prompt in shown if _elsewhere(prompt)][-MAX_ROOM_ASKS_SHOWN:]}
             waiting = [_public(prompt) for prompt in shown if prompt["id"] in kept]
-            # Expired cards leave the file; the rest go only to a phone that
-            # shows them.
-            state["cards"] = [card for card in state["cards"] if now < card["expires_at"]]
-            cards = ([_for_device(card, device["features"]) for card in state["cards"]]
-                     if SHOW_FEATURE in device["features"] else [])
-        # Only a host with cards to show says so.
-        return {"prompts": waiting, **({"cards": cards} if cards else {})}
+        return {"prompts": waiting}
 
     # --- Hermes' side --------------------------------------------------------
 
@@ -254,39 +206,17 @@ class PresentStore:
 
     def used_recently(self) -> bool:
         """Whether any Conduit, the desktop app included, exchanged with this
-        profile in the last CARD_DEVICE_RECENT_S: a profile one stopped using
+        profile in the last DEVICE_RECENT_S: a profile one stopped using
         drops the tools only Conduit acts on (conduit_here.available)."""
         now = self.clock()
-        return any(0 <= now - device["seen_at"] < CARD_DEVICE_RECENT_S for device in self._load()["devices"].values())
-
-    def can_show(self) -> bool:
-        """Whether a Conduit that shows cards exchanged with this profile
-        recently."""
-        return _shows_cards(self._load(), self.clock())
+        return any(0 <= now - device["seen_at"] < DEVICE_RECENT_S for device in self._load()["devices"].values())
 
     def has_feature(self, feature: str) -> bool:
         """Whether a Conduit that exchanged with this profile recently says
         it can do ``feature`` (like "maps-navigate")."""
         now = self.clock()
-        return any(feature in device.get("features", []) and now - device["seen_at"] < CARD_DEVICE_RECENT_S
+        return any(feature in device.get("features", []) and now - device["seen_at"] < DEVICE_RECENT_S
                    for device in self._load()["devices"].values())
-
-    def has_feature_everywhere(self, feature: str) -> bool:
-        """Whether every Conduit that draws cards (on a call or in chats),
-        exchanged with this profile in the last FEATURE_DEVICE_RECENT_S and
-        runs the newest Conduit among them says it can do ``feature``; False
-        when there's none. An older build shows less until it updates, and
-        never holds a card back from the one in use (Eric, 2026-11-09: a
-        2.3.0 iPad kept review cards off the 2.4.0 phone)."""
-        now = self.clock()
-        drawing = [device for device in self._load()["devices"].values()
-                   if {SHOW_FEATURE, CHAT_CARDS_FEATURE} & set(device["features"])
-                   and now - device["seen_at"] < FEATURE_DEVICE_RECENT_S]
-        builds = [_build(device.get("app_version")) for device in drawing]
-        newest = max((build for build in builds if build is not None), default=None)
-        if newest is not None:
-            drawing = [device for device, build in zip(drawing, builds) if build == newest]
-        return bool(drawing) and all(feature in device["features"] for device in drawing)
 
     def confirm(self, title: Any, preview: Any, action_label: Any = None, *, spoken_yes: Any = None,
                 session_id: Any = None, ttl_minutes: Any = None, maps: Any = None) -> dict[str, Any]:
@@ -336,7 +266,7 @@ class PresentStore:
                     return _shown(same), False
                 feature = ROOM_WORK_FEATURE if room.get("work") else ROOM_ASK_FEATURE
                 if not any(feature in device.get("features", []) and now - device["seen_at"]
-                           < CARD_DEVICE_RECENT_S for device in state["devices"].values()):
+                           < DEVICE_RECENT_S for device in state["devices"].values()):
                     raise PresentError("no_device", "No Conduit that shows a room's asks has connected to this "
                                                     "Hermes profile recently.")
                 if len(_room_waiting(state, room["id"])) >= MAX_ROOM_ASKS_WAITING:
@@ -354,7 +284,7 @@ class PresentStore:
                     raise PresentError("rate_limited", f"Rooms asked {ROOM_ASKS_ALL_PER_HOUR} times this hour.")
             elif link is not None:
                 if not any(LINK_ASK_FEATURE in device.get("features", []) and now - device["seen_at"]
-                           < CARD_DEVICE_RECENT_S for device in state["devices"].values()):
+                           < DEVICE_RECENT_S for device in state["devices"].values()):
                     raise PresentError("no_device", "No Conduit that shows a Link's asks has connected to this "
                                                     "Hermes profile recently.")
                 if sum(prompt["status"] == "waiting" and _elsewhere(prompt) for prompt in state["prompts"]) \
@@ -490,52 +420,6 @@ class PresentStore:
         if prompt is None or not prompt.get("room"):
             return None
         return {**_shown(prompt), "preview": prompt["preview"]}
-
-    def show(self, title: Any, markdown: Any, *, session_id: Any = None, cards: Any = None,
-             markdown_is_fallback: bool = False, layout: str | None = None) -> dict[str, Any]:
-        """Keeps a card for the screen of the user's voice call. ``cards``
-        are rich cards, already normalized; ``markdown`` is what shows where
-        they can't be drawn (``markdown_is_fallback``: only there, it's the
-        cards' own text). ``layout`` "tabs" shows the cards one at a time.
-        Raises PresentError when it won't."""
-        clean_title = _line(title, MAX_CARD_TITLE_CHARS + 1)
-        if not clean_title:
-            raise PresentError("no_title", "Give a short title, a few words.")
-        if len(clean_title) > MAX_CARD_TITLE_CHARS:
-            raise PresentError("too_long", f"title is at most {MAX_CARD_TITLE_CHARS} characters.")
-        body = _text(markdown, MAX_CARD_MARKDOWN_CHARS + 1)
-        if not body:
-            raise PresentError("no_markdown", "Give what to show, as Markdown.")
-        if len(body) > MAX_CARD_MARKDOWN_CHARS:
-            raise PresentError("too_long", f"markdown is at most {MAX_CARD_MARKDOWN_CHARS} characters.")
-        schema = _card_schema()
-        rich = schema.normalize_cards(cards) if schema else []
-        with self._locked() as state:
-            now = self.clock()
-            if not _shows_cards(state, now):
-                raise PresentError("no_device", "No Conduit that shows cards has connected to this Hermes profile "
-                                                "yet.")
-            recent = [at for at in state["shown"] if now - at < HOUR_S]
-            if len(recent) >= CARDS_PER_HOUR:
-                raise PresentError("rate_limited", "Too many cards this hour. Say it instead.")
-            created = int(now)
-            card = {"id": secrets.token_urlsafe(12), "title": clean_title, "markdown": body,
-                    "session_id": _session_key(session_id), "created_at": created, "expires_at": created + CARD_TTL_S}
-            if rich:
-                card["cards"] = rich
-                if markdown_is_fallback:
-                    card["fallback"] = True
-                if layout == "tabs" and len(rich) > 1:
-                    card["layout"] = "tabs"
-            # A card with a live name replaces the conversation's earlier
-            # card of that name; the cards shown beside it stay.
-            live = {item["live"] for item in rich if "live" in item}
-            if live:
-                state["cards"] = [kept for kept in (_without_live(old, live, card["session_id"], schema)
-                                                    for old in state["cards"]) if kept is not None]
-            state["cards"] = (state["cards"] + [card])[-MAX_CARDS:]
-            state["shown"] = (recent + [now])[-CARDS_PER_HOUR:]
-            return dict(card)
 
     def get(self, prompt_id: Any) -> dict[str, Any] | None:
         """One prompt as it stands, without marking it reported (for polling)."""
@@ -945,8 +829,7 @@ def _prompt(raw: Any, now: float) -> dict[str, Any] | None:
 def _normalized(raw: Any, now: float) -> dict[str, Any]:
     """A well-formed state from whatever is on disk, with waiting prompts past
     their time expired and old entries dropped."""
-    state: dict[str, Any] = {"version": VERSION, "devices": {}, "prompts": [], "asked": [], "room_asked": {},
-                             "cards": [], "shown": []}
+    state: dict[str, Any] = {"version": VERSION, "devices": {}, "prompts": [], "asked": [], "room_asked": {}}
     if not isinstance(raw, dict):
         return state
     devices = raw.get("devices")
@@ -982,160 +865,7 @@ def _normalized(raw: Any, now: float) -> dict[str, Any]:
     # The rooms that asked most recently.
     for room_id in sorted(budgets, key=lambda room: budgets[room][-1])[-MAX_ROOM_BUDGETS:]:
         state["room_asked"][room_id] = budgets[room_id]
-    cards = raw.get("cards")
-    card_ids: set[str] = set()
-    for item in cards if isinstance(cards, list) else []:
-        card = _card(item, now)
-        if card is not None and card["id"] not in card_ids:
-            card_ids.add(card["id"])
-            state["cards"].append(card)
-    state["cards"] = state["cards"][-MAX_CARDS:]
-    shown = raw.get("shown")
-    if isinstance(shown, list):
-        state["shown"] = [at for at in shown if isinstance(at, (int, float)) and not isinstance(at, bool)
-                          and now - at < HOUR_S][-CARDS_PER_HOUR:]
     return state
-
-
-def _for_device(card: dict[str, Any], features: list[str]) -> dict[str, Any]:
-    """A copy of the card for one phone: one that doesn't draw some kinds of
-    card (it doesn't name their feature) gets the rest, with the Markdown
-    shown (it covers what was left out), or just the Markdown when nothing
-    else is left."""
-    card = dict(card)
-    schema = _card_schema()
-    if not card.get("cards") or schema is None:
-        return card
-    hidden = {kind for feature, kinds in schema.FEATURE_TYPES.items() if feature not in features for kind in kinds}
-    kept = [rich for rich in card["cards"] if rich.get("type") not in hidden]
-    if schema.BOARD_FEATURE not in features:
-        # A phone from before boards draws a stack of four at most.
-        card.pop("layout", None)
-        kept = kept[:schema.LEGACY_MAX_CARDS]
-    if len(kept) == len(card["cards"]):
-        return card
-    if kept:
-        card["cards"] = kept
-    else:
-        card.pop("cards")
-    card.pop("fallback", None)
-    return card
-
-
-def _open_fence(text: str) -> str | None:
-    """The fence a Markdown text leaves open at its end, if any; a composed
-    card's mono element (inline code fenced on its own line, opened and
-    closed there) is no fence. card_schema.open_fence reads the same (this
-    module can't count on card_schema loading); a test holds them together."""
-    fence = None
-    for line in text.split("\n"):
-        run = re.match(r"`{3,}", line)
-        if not run:
-            continue
-        rest = line[len(run.group()):]
-        if fence is None:
-            if not (rest.strip() and rest.rstrip().endswith(run.group())):
-                fence = run.group()
-        elif run.group() == fence and not rest.strip():
-            fence = None
-    return fence
-
-
-def clip_markdown(text: str) -> str:
-    """Markdown cut at a line to fit a card, closing a code block the cut
-    lands in."""
-    def at_line(limit: int) -> str:
-        cut = text[:limit]
-        return cut[:cut.rfind("\n")] if "\n" in cut else cut
-
-    if len(text) <= MAX_CARD_MARKDOWN_CHARS:
-        return text
-    cut = at_line(MAX_CARD_MARKDOWN_CHARS)
-    if _open_fence(cut) is None:
-        return cut
-    # Room for the longest fence the text could leave open.
-    longest = max((len(run) for run in re.findall(r"`{3,}", text)), default=3)
-    cut = at_line(MAX_CARD_MARKDOWN_CHARS - 1 - longest)
-    fence = _open_fence(cut)
-    return cut if fence is None else f"{cut}\n{fence}"
-
-
-def _without_live(old: dict[str, Any], live: set[str], session: str, schema: Any) -> dict[str, Any] | None:
-    """``old`` without its rich cards of a name in ``live`` when it's from
-    ``session``, or None when it held only those. Markdown that was just
-    the cards' text is redone from the ones left; Markdown the agent gave
-    stays."""
-    cards = old.get("cards", [])
-    kept = [item for item in cards if item.get("live") not in live]
-    if old.get("session_id") != session or len(kept) == len(cards):
-        return old
-    if not kept:
-        return None
-    if not old.get("fallback"):
-        return {**old, "cards": kept}
-    markdown = clip_markdown(schema.fallback_markdown(kept))
-    return {**old, "cards": kept, "markdown": markdown} if markdown else None
-
-
-def _shows_cards(state: dict[str, Any], now: float) -> bool:
-    return any(SHOW_FEATURE in device["features"] and now - device["seen_at"] < SHOW_DEVICE_RECENT_S
-               for device in state["devices"].values())
-
-
-def _card(raw: Any, now: float) -> dict[str, Any] | None:
-    """A well-formed card from disk, cleaned again, or None when it's
-    malformed or past its time."""
-    if not isinstance(raw, dict):
-        return None
-    card_id, created, expires = raw.get("id"), raw.get("created_at"), raw.get("expires_at")
-    if (not isinstance(card_id, str) or not _PROMPT_ID.match(card_id)
-            or not all(isinstance(value, int) and not isinstance(value, bool) for value in (created, expires))
-            # No longer-lived card than the tool makes, even hand-edited.
-            or not 0 < expires - created <= CARD_TTL_S or now >= expires):
-        return None
-    title = _line(raw.get("title"), MAX_CARD_TITLE_CHARS)
-    markdown = _text(raw.get("markdown"), MAX_CARD_MARKDOWN_CHARS)
-    if not title or not markdown:
-        return None
-    card = {"id": card_id, "title": title, "markdown": markdown, "session_id": _session_key(raw.get("session_id")),
-            "created_at": created, "expires_at": expires}
-    schema = _card_schema()
-    rich = schema.normalize_cards(raw.get("cards")) if schema else []
-    if rich:
-        card["cards"] = rich
-        if raw.get("fallback") is True:
-            card["fallback"] = True
-        if raw.get("layout") == "tabs" and len(rich) > 1:
-            card["layout"] = "tabs"
-    return card
-
-
-_card_schema_module: Any = None
-_card_schema_lock = threading.Lock()
-
-
-_CARD_SCHEMA_MISSING = object()
-
-
-def _card_schema() -> Any:
-    """card_schema.py beside this file, loaded by path once: the dashboard
-    loads this module by path too, so it can't import the package. None in
-    an install that lost it or its schema, where cards are left out and
-    everything else here still works."""
-    global _card_schema_module
-    with _card_schema_lock:
-        if _card_schema_module is None:
-            path = Path(__file__).resolve().parent / "card_schema.py"
-            spec = importlib.util.spec_from_file_location("conduit_push_present_card_schema", path)
-            try:
-                if spec is None or spec.loader is None:
-                    raise ImportError("card_schema.py is missing")
-                module = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(module)
-            except Exception:  # noqa: BLE001 — a broken install draws no cards
-                module = _CARD_SCHEMA_MISSING
-            _card_schema_module = module
-        return None if _card_schema_module is _CARD_SCHEMA_MISSING else _card_schema_module
 
 
 @contextmanager

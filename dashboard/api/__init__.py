@@ -59,7 +59,6 @@ MODULES = (
     "waiting",
     "live_steps",
     "live_work",
-    "boards",
     "capabilities",
     "plugin_channel",
     "self_update",
