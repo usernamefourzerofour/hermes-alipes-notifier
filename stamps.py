@@ -36,21 +36,6 @@ def settled(paths: Iterable[Path]) -> Optional[tuple]:
     return tuple(stamp)
 
 
-def sqlite_store(path: Path) -> Optional[tuple]:
-    """``settled`` for a SQLite file in WAL mode. An empty ``-wal`` holds
-    nothing and counts as missing: opening the store to read it creates or
-    touches one without changing what it holds, while a commit makes it
-    longer, or rewrites it from its start after a checkpoint changed the file
-    itself."""
-    path = Path(path)
-    wal = path.with_name(path.name + "-wal")
-    try:
-        empty = os.stat(wal).st_size == 0
-    except OSError:
-        empty = True
-    return settled((path,) if empty else (path, wal))
-
-
 def build() -> str:
     """The plugin's code as installed on disk now. Every process hosting
     chats loads it once, so after an install the ones started before it run

@@ -300,14 +300,6 @@ def test_a_turn_with_nobody_left_to_answer_for_it_doesnt_start(home, ledger, gat
                                 platform="cli", model="m")["action"] == "block"
 
 
-def test_pulse_is_the_owners(asked, monkeypatch):
-    started = []
-    monkeypatch.setattr(plugin.pulse_tag, "start", lambda *args: started.append(args))
-    monkeypatch.setattr(plugin, "_automation_turn", lambda *args: False)
-    plugin._pulse_tag_note(CHAT, "t-1", "@pulse remember this", "cli")
-    assert not started
-
-
 # --- Approvals -----------------------------------------------------------------------------------
 
 

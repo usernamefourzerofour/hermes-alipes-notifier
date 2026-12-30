@@ -104,54 +104,20 @@ def test_every_capability_names_a_served_route_family():
         "conduit-prefs": "/conduit-prefs",
         "dictation-vocabulary": "/dictation/vocabulary",
         "voice-messages": "/voice-messages",
-        "pulse": "/pulse",
-        "pulse_feed": "/pulse/feed",
-        "pulse_model": "/pulse",
-        "pulse_nudge": "/pulse",
-        "pulse_done": "/pulse/done",
-        "pulse_acted": "/pulse/acted",
-        "pulse_acted_chat": "/pulse/acted",
-        "pulse_do_it_elsewhere": "/pulse/acted",
-        "pulse_do_it_like": "/pulse/feed",
-        "pulse_habits": "/pulse/learned",
-        "pulse_dismiss": "/pulse/dismiss",
-        "pulse_daily_brief": "/pulse",
-        "pulse_found_actions": "/pulse/done",
         # The note to Pulse is a setting on the /pulse control route.
-        "pulse_note": "/pulse",
-        "pulse_rest": "/pulse/dismiss",
-        "pulse_half_hour": "/pulse/dismiss",
-        "pulse_due": "/pulse/feed",
         # Something the user asks Pulse to bring up later, from the Pulse screen.
-        "pulse_asks": "/pulse/asks",
-        "pulse_card_why": "/pulse/feed",
-        "pulse_quiet": "/pulse",
         # What Pulse learned shows at /pulse/learned; the levels it caps at /pulse/levels.
-        "pulse_learns": "/pulse/learned",
         # What it learned can be reset there, and what it left out is listed at /pulse/left_out.
-        "pulse_explains": "/pulse/left_out",
         # The night is a setting on the /pulse control route; Wrong time a reason /pulse/rate takes.
-        "pulse_hours": "/pulse",
         # The look ahead is a setting on the /pulse control route; what it left out is in /pulse/left_out.
-        "pulse_dates": "/pulse/left_out",
         # Deadlines from the inbox: a setting on the /pulse control route, listed at /pulse/memory.
-        "pulse_inbox": "/pulse/memory",
         # Looking things up first: a setting on the /pulse control route; what a card's turn looked at is in the feed.
-        "pulse_look": "/pulse/feed",
         # Suggestions with an Add button: their cards in the feed, and the add, dismiss and undo routes.
-        "pulse_proposals": "/pulse/proposals/",
         # Where you are: a setting on the /pulse control route; a place on what /pulse/memory lists.
-        "pulse_where": "/pulse/memory",
         # Hide private reminders: a setting on the /pulse control route.
-        "pulse_private": "/pulse",
         # Next steps: their level is in /pulse/learned, their cards in the feed.
-        "pulse_next": "/pulse/learned",
         # Cards drawn from their picks: each card's look in the feed.
-        "pulse_looks": "/pulse/feed",
         # Walking past: the reply to a location batch, and a setting on the /pulse control route.
-        "pulse_spots": "/location/ingest",
-        "pulse_profile_exclusions": "/pulse",
-        "pulse_profile_exclusion_toggle": "/pulse",
         "present-v1": "/present/",
         "health-sync": "/health/",
         "shortcut-inbox": "/inbox/",

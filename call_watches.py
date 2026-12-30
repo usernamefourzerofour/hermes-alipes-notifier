@@ -295,8 +295,8 @@ def _cronjob(session_id: Any = None, task_id: Any = None) -> Callable[..., str] 
 def _phone_zone() -> tzinfo | None:
     """The time zone the user's phone is in, if Conduit shares one."""
     try:
-        from . import pulse_report
-        name = pulse_report.phone_zone(Path(get_hermes_home()))
+        from . import phone_store
+        name = phone_store.phone_zone(Path(get_hermes_home()))
         return ZoneInfo(name) if name else None
     except Exception:  # noqa: BLE001 — unknown to this host: its own time instead
         return None

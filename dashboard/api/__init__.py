@@ -44,7 +44,6 @@ MODULES = (
     "settings",
     "linked_rooms",
     "link_asks",
-    "pulse",
     "phone_data",
     "watch_memory",
     "watch_tools",

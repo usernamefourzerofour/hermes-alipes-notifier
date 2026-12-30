@@ -77,7 +77,7 @@ import time
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterator, Sequence
+from typing import Any, Callable, Iterator
 
 from . import profile_sharing, sealing, sqlite_journal, voice_readers
 
@@ -951,10 +951,9 @@ class PhoneStore:
         checks the fields against what that device shares, and returns the
         change as the phone will see it, with ``device_name`` and a short
         ``summary`` for the notification. ``ask``: the phone asks the user
-        even when they let Hermes add without asking (a Pulse suggestion's
-        Add, pulse_proposals). ``change_id``: the id it gets, from
-        ``new_change_id``, for a caller that records it before asking
-        (pulse_proposals), so asking again can't make a second change."""
+        even when they let Hermes add without asking. ``change_id``: the id
+        it gets, from ``new_change_id``, for a caller that records it before
+        asking, so asking again can't make a second change."""
         fields, target = _change_args(kind, fields, target)
         reason_text = clean_text(reason, "reason", MAX_REASON_CHARS, cap=True)
         title_text = clean_text(session_title, "session_title", MAX_SESSION_TITLE_CHARS, cap=True)
@@ -998,32 +997,6 @@ class PhoneStore:
         return {**_change_wire(row), "device_id": device_id, "device_name": device_name, "summary": summary,
                 "calendar": calendar["title"] if calendar else None, "shared_calendar": bool(shared)}
 
-    def check_change(self, kind: Any, fields: Any, target: Any = None, device: Any = None) -> dict[str, Any]:
-        """``add_change``'s checks without the write: the device the change
-        would go to, its fields as the phone would get them, the summary,
-        the calendar or list (its title and id, the default's when the
-        change names none) and whether it's shared, the device's time zone
-        and when it was last in touch. Raises PhoneError as ``add_change`` would, but for a full
-        queue, which the write itself checks."""
-        fields, target = _change_args(kind, fields, target)
-        now = int(self.clock())
-        with self._read() as db:
-            if db is None:
-                raise PhoneError("nothing_shared", f"No device shares {_NEED_WORDS[change_need(kind)]} with Hermes")
-            device_id, device_name, _ = _pick_device(db, device, change_need(kind), now=now,
-                                                     shared_only=self.shared_only)
-            clean_target, clean_fields, summary, collection = _checked(db, device_id, kind, fields, target, now)
-            calendar = None
-            if kind in CALENDAR_CHANGE_KINDS:
-                calendar = _calendar_row(db, device_id, "event" if kind.endswith("_event") else "reminder",
-                                         collection)
-            zone = db.execute("SELECT tz FROM devices WHERE id=?", (device_id,)).fetchone()[0]
-            seen = self.last_contact(db, device_id)
-        return {"kind": kind, "target": clean_target, "fields": clean_fields, "device_id": device_id,
-                "device_name": device_name, "summary": summary, "calendar": calendar["title"] if calendar else None,
-                "calendar_id": calendar["id"] if calendar else None,
-                "shared_calendar": bool(calendar and calendar["shared"]), "time_zone": zone, "device_seen": seen}
-
     def change_outcome(self, change_id: Any) -> dict[str, Any] | None:
         """How one change went, read without marking it reported (so the
         agent still sees it in ``pending``): its state ("pending", "applied",
@@ -1046,19 +1019,6 @@ class PhoneStore:
         return {"state": state, "note": row[1], "item_id": row[2], "finished_at": row[3], "kind": row[5],
                 "fields": _decode(row[6], {}), "result": row[7], "offered_at": row[8], "device_seen": row[9] or None,
                 "device": row[10]}
-
-    def withdraw_change(self, change_id: Any, note: str) -> bool:
-        """Takes back a change its phone was never offered, so it can't
-        arrive later: whether it did. One an answer has carried stays, as the
-        phone may have it. Under the writers' lock, as an exchange is, so
-        either the phone gets the change or this takes it back, never both."""
-        if not isinstance(change_id, str) or not _CHANGE_ID.match(change_id) or not self.path.exists():
-            return False
-        now = int(self.clock())
-        with self._write() as db:
-            return db.execute("UPDATE changes SET state='dismissed', finished_at=?, note=?, reported_at=NULL"
-                              " WHERE id=? AND state='pending' AND delivered_at IS NULL",
-                              (now, note, change_id)).rowcount > 0
 
     def changes(self, limit: int = 20, *, mark_reported: bool = True,
                 change_id: Any = None) -> list[dict[str, Any]]:
@@ -1323,73 +1283,11 @@ class PhoneStore:
         found = [_event_view(row, titles) for row in db.execute(sql, args)]
         return found[:limit], len(found) > limit
 
-    def events_by_id(self, db: sqlite3.Connection, device: str, ids: list[str]) -> dict[str, dict[str, Any]]:
-        """The entries with these ids, by id (a Pulse card's calendar entry)."""
-        ids = list(dict.fromkeys(str(i) for i in ids))[:200]
-        if not ids:
-            return {}
-        titles = {row[0]: row[1] for row in db.execute("SELECT id, title FROM calendars WHERE device=?", (device,))}
-        rows = db.execute(f"SELECT {_EVENT_COLUMNS} FROM events WHERE device=? AND id IN ({','.join('?' * len(ids))})",
-                          (device, *ids))
-        return {row[0]: _event_view(row, titles) for row in rows}
-
-    def event_times(self, db: sqlite3.Connection, device: str, *, ids: Sequence[str] | None = None,
-                    start: int | None = None, end: int | None = None, limit: int = 500) -> list[dict[str, Any]]:
-        """Entries as Pulse follows them (pulse_calendar): each one's id,
-        title, start and end (epoch seconds), its local start, its
-        calendar, and whether it's all day, repeating, cancelled or
-        declined. Those with ``ids``, or those starting from ``start`` to
-        before ``end``, soonest first, ``limit`` at most (-1 for all)."""
-        sql = ("SELECT id, title, start_utc, end_utc, start_local, all_day, recurring, status, my_status, calendar_id"
-               " FROM events WHERE device=?")
-        args: list[Any] = [device]
-        if ids is not None:
-            ids = list(dict.fromkeys(str(i) for i in ids))[:limit if limit >= 0 else None]
-            if not ids:
-                return []
-            sql += f" AND id IN ({','.join('?' * len(ids))})"
-            args.extend(ids)
-        if start is not None:
-            sql += " AND start_utc>=?"
-            args.append(int(start))
-        if end is not None:
-            sql += " AND start_utc<?"
-            args.append(int(end))
-        sql += " ORDER BY start_utc, id LIMIT ?"
-        args.append(limit)
-        return [{"id": row[0], "title": row[1] or "", "start": int(row[2]), "end": int(row[3]),
-                 "start_local": row[4] or "", "all_day": bool(row[5]), "recurring": bool(row[6]),
-                 "off": row[7] == "canceled" or row[8] == "declined", "calendar": row[9] or ""}
-                for row in db.execute(sql, args)]
-
-    def event_calendar_ids(self, db: sqlite3.Connection, device: str) -> set[str]:
-        """The calendars ``device`` shares events from now."""
-        return {row[0] for row in db.execute("SELECT id FROM calendars WHERE device=? AND kind='event'", (device,))}
-
-    def events_known(self, db: sqlite3.Connection, ids: Sequence[str]) -> set[str]:
-        """Which of ``ids`` any device's calendar here still holds."""
-        ids = list(dict.fromkeys(str(i) for i in ids))[:500]
-        if not ids:
-            return set()
-        return {row[0] for row in db.execute(
-            f"SELECT DISTINCT id FROM events WHERE id IN ({','.join('?' * len(ids))})", ids)}
-
     def next_events(self, db: sqlite3.Connection, device: str, now: int, count: int) -> list[dict[str, Any]]:
         titles = {row[0]: row[1] for row in db.execute("SELECT id, title FROM calendars WHERE device=?", (device,))}
         return [_event_view(row, titles) for row in db.execute(
             f"SELECT {_EVENT_COLUMNS} FROM events WHERE device=? AND end_utc>? AND coalesce(status,'')!='canceled'"
             " AND coalesce(my_status,'')!='declined' ORDER BY start_utc, end_utc LIMIT ?", (device, now, count))]
-
-    def ended_events(self, db: sqlite3.Connection, device: str, since: float, until: float,
-                     count: int) -> list[dict[str, Any]]:
-        """The last ``count`` timed events that ended between ``since`` and
-        ``until`` (not cancelled or declined), in the order they ended."""
-        titles = {row[0]: row[1] for row in db.execute("SELECT id, title FROM calendars WHERE device=?", (device,))}
-        rows = db.execute(
-            f"SELECT {_EVENT_COLUMNS} FROM events WHERE device=? AND all_day=0 AND end_utc>=? AND end_utc<=? "
-            "AND coalesce(status,'')!='canceled' AND coalesce(my_status,'')!='declined' "
-            "ORDER BY end_utc DESC, start_utc DESC LIMIT ?", (device, since, until, count)).fetchall()
-        return [_event_view(row, titles) for row in reversed(rows)]
 
     def busy_blocks(self, db: sqlite3.Connection, device: str, start: int, end: int) -> list[tuple[int, int]]:
         """Merged busy time in [start, end): every event that isn't free,
@@ -1410,15 +1308,6 @@ class PhoneStore:
             else:
                 merged.append((span_start, span_end))
         return merged
-
-    def event_ends(self, db: sqlite3.Connection, device: str, at: int) -> int | None:
-        """When the events on at ``at`` end, the latest of them: timed ones
-        that aren't free, cancelled or declined (Pulse holds a push until
-        then). None when none is on."""
-        row = db.execute("SELECT MAX(end_utc) FROM events WHERE device=? AND start_utc<=? AND end_utc>? AND all_day=0"
-                         " AND coalesce(status,'')!='canceled' AND coalesce(my_status,'')!='declined'"
-                         " AND coalesce(availability,'busy')!='free'", (device, at, at)).fetchone()
-        return int(row[0]) if row and row[0] is not None else None
 
     def reminders(self, db: sqlite3.Connection, device: str, *, list_name: str | None = None,
                   status: str = "open", due_by: tuple[str, int | None] | None = None,
@@ -1851,6 +1740,18 @@ def _expire(db: sqlite3.Connection, now: int) -> None:
                " WHERE state='pending' AND expires_at<=?", (now,))
     db.execute("DELETE FROM changes WHERE state!='pending' AND coalesce(finished_at, created_at)<?",
                (now - FINISHED_KEPT_S,))
+
+
+def phone_zone(home: Path) -> str | None:
+    """The time zone of the phone that synced last, if Conduit shares one."""
+    try:
+        phone = store_for(home)[0]
+        if not phone.exists():
+            return None
+        with phone.reader("any") as opened:
+            return opened[1].get("time_zone") if opened is not None else None
+    except Exception:  # noqa: BLE001 — host time instead
+        return None
 
 
 def store_for(home: Any, clock: Callable[[], float] = time.time) -> tuple["PhoneStore", str | None]:

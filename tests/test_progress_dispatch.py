@@ -241,12 +241,12 @@ def test_cross_profile_replay_never_mutes_same_named_turn(homes, pushed, paired,
     assert [e['type'] for e in pushed] == ['response.ready']
 
 
-@pytest.mark.parametrize('guard', ['room', 'pulse'])
+@pytest.mark.parametrize('guard', ['room'])
 def test_blocked_next_attempt_retracts_progress(pushed, paired, dispatch, monkeypatch, guard):
     call, _, _ = dispatch
     plugin._pre_llm_call(session_id='dispatch-parent', turn_id='dispatch-turn')
     call()
-    target = {'room': (plugin, '_room_tool_block'), 'pulse': (plugin.pulse, 'pre_tool_call')}[guard]
+    target = {'room': (plugin, '_room_tool_block')}[guard]
     monkeypatch.setattr(*target, lambda *args: {'action': 'block', 'message': 'synthetic refusal'})
     call(call_id='blocked-call')
     _end(session='dispatch-parent', turn='dispatch-turn')

@@ -443,11 +443,6 @@ notes:
     stopped (its Lock Screen card, the bot's screen, its held reply and room asks), since Hermes'
     gate skips concurrent turn-less on_session_end calls (issue 820,
     upstream/test_session_close_hooks.py).
-  Hermes version for Pulse's advice: >-
-    pulse_host.hermes_version reads hermes_cli.__version__ (feature map: "Pulse"). When Hermes can't
-    find Pulse's chat, a Hermes before 0.22.6 is told to update, since only 0.22.6 and newer hand a
-    chat Hermes Desktop made over to the gateway (issue 713). Without it, everyone gets the
-    set-it-up-again advice.
   hermes update scope: >-
     dashboard/api/hermes_update.py wraps hermes_cli._launchers.runtime_command in the dashboard's
     process: when web_server_gateway._spawn_hermes_action builds `hermes update` (POST
@@ -1188,8 +1183,6 @@ known_failures:
 imports:
   agent:
     optional: ["background_review"]
-  agent.auxiliary_client:
-    optional: ["scoped_runtime_main"]
   agent.background_review:
     optional: ["finish_background_review_run"]
   agent.delegation_context:
@@ -1200,13 +1193,12 @@ imports:
     optional: ["is_core_memory_provider"]
   agent.model_metadata:
     required: ["get_model_context_length"]
-    optional: ["estimate_tokens_rough"]
   agent.oneshot:
     optional: ["run_oneshot"]
   agent.prompt_builder:
     required: ["load_soul_md"]
   agent.redact:
-    optional: ["redact_derived_text", "redact_sensitive_text"]
+    optional: ["redact_derived_text"]
   agent.session_source:
     optional: ["session_source_for"]
   agent.side_question:
@@ -1416,7 +1408,6 @@ imports:
 # Where those modules live upstream (a .py file or a package).
 module_paths:
   - agent
-  - agent/auxiliary_client
   - agent/background_review
   - agent/delegation_context
   - agent/memory_manager
@@ -1688,30 +1679,6 @@ routes:
   - POST /profiles/plugin
   - GET /project-pins
   - POST /project-pins/{action}
-  - GET /pulse
-  - PUT /pulse
-  - POST /pulse/acted
-  - POST /pulse/asks
-  - POST /pulse/backfill
-  - POST /pulse/brief_line
-  - POST /pulse/dismiss
-  - POST /pulse/done
-  - GET /pulse/feed
-  - POST /pulse/feed/seen
-  - GET /pulse/followups
-  - GET /pulse/learned
-  - POST /pulse/learned/reset
-  - POST /pulse/learned/undo
-  - GET /pulse/left_out
-  - POST /pulse/left_out/bring_up
-  - PUT /pulse/levels
-  - GET /pulse/memory
-  - POST /pulse/memory/forget
-  - POST /pulse/proposals/{proposal_id}/add
-  - POST /pulse/proposals/{proposal_id}/dismiss
-  - POST /pulse/proposals/{proposal_id}/undo
-  - POST /pulse/rate
-  - POST /pulse/report
   - GET /qwen-live/status
   - POST /qwen-live/token
   - GET /review-changes

@@ -195,17 +195,6 @@ def test_a_reply_whose_turn_end_never_comes_goes_out_after_the_grace(pushed, mon
     assert _types(pushed) == ["response.ready"]
 
 
-def test_a_pulse_turn_whose_end_never_comes_ends_no_live_activity(pushed, monkeypatch):
-    later, ended = [], []
-    monkeypatch.setattr(plugin, "_later", lambda delay, work: later.append((delay, work)))
-    monkeypatch.setattr(plugin.pulse, "is_pulse_turn", lambda session_id, turn_id: True)
-    monkeypatch.setattr(plugin.live_activity.reporter, "turn_ended", lambda *args: ended.append(args))
-    plugin._post_llm_call(session_id="s", turn_id="t", assistant_response="1 item.")
-    [(_, work)] = later
-    work()
-    assert pushed == [] and ended == []
-
-
 def test_held_replies_are_per_chat(pushed):
     plugin._post_llm_call(session_id="a", turn_id="t", assistant_response="For A.")
     plugin._post_llm_call(session_id="b", turn_id="t", assistant_response="For B.")
@@ -786,7 +775,7 @@ def test_only_the_newest_written_notifications_are_kept(paired, monkeypatch):
 def runs(monkeypatch):
     """No turn's slot left over from another test, nor its word that Hermes marks where turns start: with it, an
     end naming no turn counts as the close of a chat an earlier test ended."""
-    monkeypatch.setattr(plugin.pulse, "turns_marked", False)
+    monkeypatch.setattr(plugin, "_turns_marked", False)
     monkeypatch.setattr(plugin, "_turn_slots", {})
     monkeypatch.setattr(plugin, "_job_runs", {})
     monkeypatch.setattr(plugin, "_job_run_chats", {})
@@ -1585,7 +1574,7 @@ def test_a_background_task_finishing_off_its_turns_context_names_the_chats_profi
 
 def test_a_chats_close_on_hermes_thread_stops_its_turn_in_the_chats_profile(homes, monkeypatch):
     ambient, yelan, launch, _ = homes
-    monkeypatch.setattr(sys.modules["conduit_push.pulse"], "turns_marked", True)
+    monkeypatch.setattr(plugin, "_turns_marked", True)
     ended = []
     monkeypatch.setattr(plugin.calls, "turn_ended",
                         lambda session_id, kind, profile=None, fallback=None: ended.append((kind, profile)) or False)

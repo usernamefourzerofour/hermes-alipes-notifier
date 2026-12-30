@@ -1007,7 +1007,7 @@ def test_register_adds_the_tool_and_its_skill():
     plugin.register(ctx)
     assert [tool["name"] for tool in tools] == ["conduit_call_user", "conduit_call_watch", "conduit_watch_report",
                                                   "conduit_settings", "conduit_present", "conduit_show", "conduit_notify", "conduit_health",
-                                                  "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_page_publish", "conduit_page_list", "conduit_page_read", "conduit_page_data", "conduit_pulse_add", "conduit_location", "conduit_maps", "conduit_calendar",
+                                                  "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_page_publish", "conduit_page_list", "conduit_page_read", "conduit_page_data", "conduit_location", "conduit_maps", "conduit_calendar",
                                                   "conduit_phone", "conduit_contacts", "conduit_photos", "conduit_room",
                                                   "conduit_ask_owner", "conduit_free_busy", "conduit_ask_linked", "conduit_reminders", "conduit_guest_phone"]
     tool = tools[0]
@@ -1046,7 +1046,7 @@ def test_a_hermes_without_the_display_fields_still_gets_the_tool(home, paired):
                                 register_cli_command=lambda **kwargs: None, register_tool=register_tool)
     plugin.register(ctx)
     assert [name for name, _ in tools] == ["conduit_call_user", "conduit_call_watch", "conduit_watch_report", "conduit_settings",
-                                           "conduit_present", "conduit_show", "conduit_notify", "conduit_health", "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_page_publish", "conduit_page_list", "conduit_page_read", "conduit_page_data", "conduit_pulse_add", "conduit_location", "conduit_maps", "conduit_calendar", "conduit_phone",
+                                           "conduit_present", "conduit_show", "conduit_notify", "conduit_health", "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_page_publish", "conduit_page_list", "conduit_page_read", "conduit_page_data", "conduit_location", "conduit_maps", "conduit_calendar", "conduit_phone",
                                            "conduit_contacts", "conduit_photos", "conduit_room", "conduit_ask_owner",
                                            "conduit_free_busy", "conduit_ask_linked", "conduit_reminders", "conduit_guest_phone"]
     handler = tools[0][1]
@@ -2247,7 +2247,7 @@ def test_the_plugins_own_work_update_isnt_at_a_screen_because_desktop_has_it_ope
 # named, and skips it while another chat's close holds its gate.
 @pytest.fixture
 def turns_marked(monkeypatch):
-    monkeypatch.setattr(sys.modules["conduit_push.pulse"], "turns_marked", True)
+    monkeypatch.setattr(plugin, "_turns_marked", True)
 
 
 def test_a_chat_closed_after_its_turn_ended_stops_nothing(home, fake, turns_marked):
@@ -2281,7 +2281,7 @@ def test_a_chat_closed_mid_turn_ends_it_when_hermes_skipped_on_session_end(home,
 
 
 def test_a_hermes_that_marks_no_turns_still_stops_on_a_close(home, fake, monkeypatch):
-    monkeypatch.setattr(sys.modules["conduit_push.pulse"], "turns_marked", False)
+    monkeypatch.setattr(plugin, "_turns_marked", False)
     _watch(home, "rt-1")
     plugin._on_session_end(session_id="rt-1", completed=False, interrupted=True)
     assert [event["call"]["kind"] for event in fake.sent] == ["stopped"]

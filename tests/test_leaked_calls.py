@@ -5,7 +5,6 @@ her review card out as markup, twice)."""
 import importlib.util
 import json
 import pathlib
-import re
 import sys
 
 from test_desktop_boards import _plugin
@@ -115,46 +114,6 @@ def _hermes(monkeypatch, plugin, guards=()):
 
     monkeypatch.setattr(tool_dispatch, "dispatcher", lambda: handle_function_call)
     return calls
-
-
-def test_a_written_out_call_is_shown_and_its_line_takes_its_place(tmp_path, monkeypatch):
-    plugin = _plugin()
-    from conduit_push import room_boards, room_identity, show_tool
-    calls = _hermes(monkeypatch, plugin)
-    monkeypatch.setattr(plugin, "get_hermes_home", lambda: tmp_path)
-    monkeypatch.setattr(show_tool, "get_hermes_home", lambda: tmp_path)
-    monkeypatch.setattr(room_identity, "root_home", lambda home=None: tmp_path)
-    monkeypatch.setattr(show_tool, "_turn_source", lambda: "conduit")
-    monkeypatch.setattr(plugin, "_in_room_with_others", lambda session_id, platform=None: False)
-    monkeypatch.setattr(plugin, "_is_child", lambda session_id: False)
-    monkeypatch.setattr(show_tool.PresentStore, "has_feature_everywhere", lambda self, feature: True)
-    monkeypatch.setattr(show_tool.PresentStore, "has_feature", lambda self, feature: True)
-    cards = ("<tool_call>\n<function=conduit_show>\n<parameter=title>Dinner</parameter>\n<parameter=cards>"
-             + json.dumps([MAP]) + "</parameter>\n</function>\n</tool_call>")
-    out = plugin._transform_llm_output(response_text="Here you go." + cards, session_id="s1", model="m",
-                                       platform="api_server")
-    match = re.fullmatch(r'Here you go\.\n\n::conduit-board\{id="(cb-[0-9a-f]{12})"\}', out or "")
-    assert match, out
-    board = room_boards.DesktopBoards(tmp_path).get(match.group(1))
-    assert board["cards"][0]["type"] == "map", "kept for Conduit to draw where the line is"
-    assert [call[:1] + call[2:] for call in calls] == [("conduit_show", "s1", None)], "a real call, through Hermes"
-    # Markdown alone is the reply's own text, without the markup.
-    out = plugin._transform_llm_output(response_text=FURINA, session_id="s1", model="m", platform="api_server")
-    assert "<tool_call>" not in out and "</" not in out.replace("**", "")[-3:]
-    assert out.startswith("I keep hitting") and "File: /root/scratch/concept-2-vibrant-gradient.html" in out
-    assert plugin._transform_llm_output(response_text="Plain.", session_id="s1", model="m",
-                                        platform="api_server") is None
-    # A call its turn's rules would block (a Pulse turn's) isn't made: its
-    # cards are the reply's text.
-    from conduit_push import pulse
-    monkeypatch.setattr(pulse, "pre_tool_call", lambda session_id, turn_id, tool_name=None, args=None:
-                        {"action": "block", "message": "no"} if turn_id == "pulse-1" else None)
-    shown = []
-    monkeypatch.setattr(show_tool, "handle", lambda *a, **k: shown.append(a) or "{}")
-    out = plugin._transform_llm_output(response_text="Here you go." + cards, session_id="s1", model="m",
-                                       platform="api_server", turn_id="pulse-1")
-    assert not shown and "conduit-board" not in out and "<tool_call>" not in out and out.startswith("Here you go.")
-    assert calls[-1][3] == "pulse-1", "the turn's id goes with it, for the rules that read it"
 
 
 def test_another_plugins_guard_can_refuse_a_written_out_call(tmp_path, monkeypatch):

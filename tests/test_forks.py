@@ -200,21 +200,8 @@ def test_a_forks_teardown_is_marked_too(hermes, marks):
     assert seen == [True] and not marks.inside()
 
 
-def test_a_forks_tool_call_still_meets_pulse(hermes, marks, monkeypatch):
-    # Pulse holds a call of its home chat's turns while it runs there; a fork of that chat is held the same.
-    held = {"action": "block", "message": "Pulse is working in this chat."}
-    asked = []
-    monkeypatch.setattr(plugin.pulse, "pre_tool_call", lambda *args: asked.append(args) or held)
-    monkeypatch.setattr(plugin, "_room_tool_block", lambda kwargs: None)
-    blocks = []
-    _fork_run(hermes, lambda: blocks.append(plugin._pre_tool_call(session_id="home", turn_id="f",
-                                                                 tool_name="memory", args={})))
-    assert blocks == [held] and len(asked) == 1
-
-
 def test_a_forks_allowed_tool_call_starts_nothing(hermes, marks, monkeypatch, lock_screen):
     reporter, posts = lock_screen
-    monkeypatch.setattr(plugin.pulse, "pre_tool_call", lambda *args: None)
     monkeypatch.setattr(plugin, "_room_tool_block", lambda kwargs: None)
     sent = []
     monkeypatch.setattr(plugin, "enqueue", sent.append)
@@ -228,38 +215,12 @@ def test_a_forks_allowed_tool_call_starts_nothing(hermes, marks, monkeypatch, lo
     assert results == [None] and sent == [] and len(posts) == before
 
 
-def test_a_subagent_still_skips_pulse(monkeypatch):
-    asked = []
-    monkeypatch.setattr(plugin.pulse, "pre_tool_call", lambda *args: asked.append(args))
-    monkeypatch.setattr(plugin, "_room_tool_block", lambda kwargs: None)
-    monkeypatch.setattr(plugin, "_is_child", lambda session_id: True)
-    assert plugin._pre_tool_call(session_id="c", turn_id="t", tool_name="memory", args={}) is None
-    assert asked == []
-
-
 def test_a_forks_approval_sends_nothing(hermes, marks, monkeypatch):
     sent = []
     monkeypatch.setattr(plugin, "enqueue", sent.append)
     _fork_run(hermes, lambda: plugin._pre_approval_request(session_id="s", session_key="s", turn_id="f",
                                                            description="rm -rf build", command="rm -rf build"))
     assert sent == []
-
-
-def test_a_fork_started_before_a_pulse_attempt_is_not_held(hermes, marks, monkeypatch):
-    # The rule for the chat's own turns (pulse._held_home_turn): only a turn that started after the attempt is held.
-    monkeypatch.setattr(plugin.pulse, "_in_flight_here", lambda session_id: [10.0**10])
-    monkeypatch.setattr(plugin, "_room_framing", lambda *args: None)
-    held = []
-
-    def hooks():
-        plugin._pre_llm_call(session_id="home", turn_id="f-early", user_message="Side question: …")
-        held.append(plugin.pulse._held_home_turn("home", "f-early"))
-        held.append(plugin.pulse._held_home_turn("home", "f-unnoted"))
-        plugin._on_session_end(session_id="home", turn_id="f-early", completed=True, failed=False, interrupted=False)
-
-    _fork_run(hermes, hooks)
-    assert held == [False, True]
-    assert ("home", "f-early") not in plugin.pulse._started, "its end forgets when it started"
 
 
 def test_a_fork_cant_use_conduits_tools(hermes, marks):

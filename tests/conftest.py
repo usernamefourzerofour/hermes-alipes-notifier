@@ -233,20 +233,6 @@ def _guards_come_off_with_the_test():
 
 
 @pytest.fixture(autouse=True)
-def _pulse_loop_stops_with_the_test():
-    yield
-    # plugin.register(ctx) starts Pulse's loop (pulse.register). A test that
-    # registers without an on_unload would leave it ticking, every TICK_S,
-    # through every later test's monkeypatched home and host: a tick of its
-    # own racing a test's tick can send or settle what the test expected
-    # to find in flight.
-    for pulse in _plugin_copies(("pulse",)):
-        thread = getattr(pulse, "_thread", None)
-        if thread is not None and getattr(thread, "is_alive", lambda: False)() and callable(getattr(pulse, "stop", None)):
-            pulse.stop(timeout=2.0)
-
-
-@pytest.fixture(autouse=True)
 def _desktop_watchers_stop_with_the_test():
     yield
     # Reading /link-status or /sessions/desktop-views starts a watcher that

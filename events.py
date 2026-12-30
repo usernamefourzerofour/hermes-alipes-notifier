@@ -125,12 +125,9 @@ def push_event(
     mode: str | None = None,
     locate: dict[str, Any] | None = None,
     maps: dict[str, Any] | None = None,
-    count: int | None = None,
     room: dict[str, Any] | None = None,
     feed: dict[str, Any] | None = None,
     level: str | None = None,
-    private: bool = False,
-    pulse_due: int | None = None,
     slot: str = "",
     place: str = "",
 ) -> dict[str, Any]:
@@ -176,9 +173,6 @@ def push_event(
     # older apps and the relay.
     if isinstance(title_label, str) and _TITLE_LABEL.match(title_label):
         event["title_label"] = title_label
-    # How many things a Pulse push brings, for its title ("Pulse noticed 3 things").
-    if isinstance(count, int) and not isinstance(count, bool) and 0 < count <= 100 and kind == "response.ready":
-        event["count"] = count
     chat_title = _clean(session_title, 120) if isinstance(session_title, str) else ""
     if chat_title:
         event["session_title"] = chat_title
@@ -251,25 +245,13 @@ def push_event(
         sanitized_feed = sanitize_feed(feed)
         if sanitized_feed:
             event["feed"] = sanitized_feed
-    # `level` (a Pulse reply, pulse_push; a feed report by its feed's
+    # `level` (a feed report by its feed's
     # setting) is how much the push may interrupt: the relay sets it as the
     # alert's interruption level (relay 0.20+; an older one ignores it).
     # Routing, not content: it stays visible to the relay when the rest is
     # sealed.
     if kind in LEVEL_KINDS and level in PUSH_LEVELS:
         event["level"] = level
-    # `private` (a Pulse reply about a gift, a surprise, someone's day, health
-    # or money): its body is already the private copy, and the phone reads
-    # this to write that copy in its own language. Only ever sealed: the
-    # plaintext path drops it (client._sealed).
-    if kind == "response.ready" and private is True:
-        event["private"] = True
-    # `pulse_due` (a Pulse push): how many of Pulse's cards are urgent or due
-    # with this one (pulse_due.py), for the app icon's number. Only ever
-    # sealed, as `private` is.
-    if kind == "response.ready" and isinstance(pulse_due, int) and not isinstance(pulse_due, bool) \
-            and 0 <= pulse_due <= 1000:
-        event["pulse_due"] = pulse_due
     # `slot` (#1579): which notification on the phone this one replaces,
     # when that isn't the chat's (a scheduled job's runs, a conduit_notify
     # key). Hashed, so the relay sees which pushes share one and nothing of
@@ -490,7 +472,7 @@ def redact_event(event: dict[str, Any]) -> dict[str, Any]:
         # How the relay wakes the phone: routing, not content.
         redacted["mode"] = event["mode"]
     if event.get("type") in LEVEL_KINDS and event.get("level") in PUSH_LEVELS:
-        # How much a Pulse push or a feed report may interrupt: routing, not content.
+        # How much a feed report may interrupt: routing, not content.
         redacted["level"] = event["level"]
     if event.get("type") == "call.requested" and event.get("ring_watch") is False:
         # A call that mustn't ring the Watch (a test call): routing, not content.
@@ -499,10 +481,6 @@ def redact_event(event: dict[str, Any]) -> dict[str, Any]:
     if isinstance(label, str) and _TITLE_LABEL.match(label):
         # Which title the phone writes: not content, so it stays.
         redacted["title_label"] = label
-    count = event.get("count")
-    if isinstance(count, int) and not isinstance(count, bool) and 0 < count <= 100:
-        # How many things a Pulse report noticed, for that title: a number, not content.
-        redacted["count"] = count
     confirm = event.get("confirm") if event.get("type") == "phone.changes" else None
     if isinstance(confirm, dict) and isinstance(confirm.get("id"), str):
         # Which prompt Reject answers, sealed: routing. What it asks is content.
@@ -1058,9 +1036,6 @@ def _desktop_directive(match: re.Match) -> str:
     if name == "preview":
         path = (attributes.get("file") or "").strip()
         return f'MEDIA:"{path}"' if path and '"' not in path else match.group(0)
-    if name == "conduit-pulse":
-        # The line saying what a turn added to Pulse (pulse_tag), one of ours.
-        return "Not added to Pulse" if "error" in attributes else "Added to Pulse"
     if name == "conduit-board":
         # conduit_show's board in a Desktop chat (show_tool), one of ours.
         return "🗂 Board"

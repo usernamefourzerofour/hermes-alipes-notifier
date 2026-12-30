@@ -323,7 +323,7 @@ def _hermes_web_search(query: str, limit: int) -> Any:
     """Hermes' web_search as a tool call, through its dispatch: every
     plugin's pre_tool_call guard sees it and may refuse it, which reads as
     the backend failing (notifier#1390). The plugin's own per-chat rules
-    (Pulse, the work policy) step aside: the call belongs to no chat."""
+    step aside: the call belongs to no chat."""
     from tools.web_tools import web_search_tool  # noqa: F401 — a Hermes without it: run_web_search's 503
 
     dispatch = core._plugin_package_module("tool_dispatch")

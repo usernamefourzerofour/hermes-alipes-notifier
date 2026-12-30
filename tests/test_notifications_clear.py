@@ -545,16 +545,11 @@ def test_clarify_loop_emits_a_waiting_clear_on_a_rejected_answer_and_release(loo
     assert clears[0]["clear"]["request_id"] == input_event["decision"]["request_id"]
     assert ClearStore(tmp_path).clears(0)["clears"][-1]["request_id"] == input_event["decision"]["request_id"]
 
-def test_pre_llm_call_skips_pulse_automation_and_hidden_wakes(hook_env, monkeypatch):
+def test_pre_llm_call_skips_automation_and_hidden_wakes(hook_env, monkeypatch):
     tmp_path, captured = hook_env
     seed = ClearStore(tmp_path)
     assert seed.record({"kind": "completion", "session_ids": ["sess-unread"]}) == 1
 
-    monkeypatch.setattr(plugin, "_pulse_note", lambda *args: "Pulse note")
-    plugin._pre_llm_call(session_id="sess-unread", turn_id="t-pulse", user_message="Pulse delivery check p1-1.")
-    assert _clear_events(captured) == []
-
-    monkeypatch.setattr(plugin, "_pulse_note", lambda *args: None)
     monkeypatch.setattr(plugin, "_automation_turn", lambda platform, session_id: True)
     plugin._pre_llm_call(session_id="sess-unread", turn_id="t-auto", user_message="Run this silently")
     assert _clear_events(captured) == []

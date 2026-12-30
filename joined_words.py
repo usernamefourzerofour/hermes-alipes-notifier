@@ -3,7 +3,7 @@
 Hermes can join a bot's note, a hidden work update and the user's message into one stored row. The plugin's
 ``carried_display.joined`` (#2000) marks such a row with the words a transcript draws, in the field Hermes keeps for them
 (``display_metadata.withheld_prompt``). Whoever reads the stored text instead takes the bot's words for the user's: the chat
-list's preview, Pulse, and the quote of the user that goes to another bot.
+list's preview, and the quote of the user that goes to another bot.
 
 Hermes also uses that field for a message a policy hook kept from the model: the stored text is a placeholder, and no
 reader that feeds a model may see the message. So the field counts only for words the stored text holds itself.
@@ -21,7 +21,7 @@ _JOINT = "\n\n"
 
 
 def unfolded(content: str) -> str:
-    """``content`` without the summary a compaction folded into the row (``pulse_hermes._shown`` in Python)."""
+    """``content`` without the summary a compaction folded into the row (``chat_rows._shown`` in Python)."""
     if content.startswith(MERGED_PRIOR_HEADER) and MERGED_SUMMARY_DELIMITER in content:
         return content[len(MERGED_PRIOR_HEADER):content.index(MERGED_SUMMARY_DELIMITER)].strip()
     _, marker, words = content.partition(SUMMARY_END_MARKER)

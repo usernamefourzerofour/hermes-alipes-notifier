@@ -1,4 +1,4 @@
-"""Group room turns and Pulse's own turns stay out of the memory provider.
+"""Group room turns stay out of the memory provider.
 
 A gateway-hosted room runs each member's turn on the host of that member's
 owner, in a hidden session of its own (source ``bot_room``, titled
@@ -15,26 +15,11 @@ from what others say there. A host that keeps the plugin to Conduit's rooms
 the provider, as Hermes alone would; a room whose id can't be read yet is
 guarded.
 
-Pulse's turns (designs/proactivity.md) are hidden asks the plugin sends into
-the Pulse chat a few times a day, each with tens of thousands of characters of
-context that mostly repeat the last one, and a short delivery check every few
-hours. Hermes treated them as the user's: every one was retained and recalled
-against, and a provider that reprocesses a session's document on each append
-(Hindsight) did so for the whole, ever longer chat (notifier #633: about $2 a
-day on the provider's model). Pulse keeps its own memory, so its turns reach
-no provider: no retain, no recall and no turn tick for one, and the chat's
-session end and pre-compress summary see the user's own turns there with
-Pulse's left out. A Pulse ask is told apart as Pulse's note hook tells it
-(pulse.pre_llm_call): it holds the whole text of an attempt this profile's
-Pulse store sent.
-
 Hermes' own background review (``memory.nudge_interval``: every tenth user
 turn a fork reads the chat and writes MEMORY.md, USER.md and skills) is a
 second way in, past the memory manager. ``review_snapshot`` fences it the
-same way (hermes-conduit#3515): a review a Pulse ask set off, or one in a
-guarded room, doesn't run; any other one reads the chat with Pulse's turns
-left out, so a morning brief's items aren't saved again, reworded, each day.
-A review the user asked for (/refine) still runs, without Pulse's turns.
+same way (hermes-conduit#3515): one in a guarded room doesn't run, unless the
+user asked for it (/refine).
 review_notices calls it, as it wraps that review already.
 
 A Private guest's chat (guest access) is the guest's alone: nothing of it
@@ -49,7 +34,6 @@ has no guests.
 from __future__ import annotations
 
 import functools
-import hashlib
 import importlib.util
 import json
 import logging
@@ -102,15 +86,6 @@ SESSION = "_conduit_bound_sessions"
 _GUARD_FLAG = "__conduit_room_guard__"
 # Every load's guard on duty (on_duty, notifier#1196).
 ON_DUTY = "conduit_push_room_memory_guards"
-# Pulse's store in a profile's home (pulse_store.DB_NAME), and the tag every
-# attempt's text holds (pulse_delivery.new_tag: "p", 8 hex digits, "-", the
-# attempt's number). Every ask names Pulse (pulse.pre_llm_call reads only those).
-PULSE_DB = "conduit-pulse.db"
-PULSE_TAG = re.compile(r"\bp[0-9a-f]{8}-[0-9]+\b")
-PULSE_NAME = "Pulse"
-# A whole text shorter than this (a delivery check's line) is easy to quote,
-# so only the ask itself matches it, by its digest.
-QUOTABLE = 500
 
 _lock = threading.Lock()
 # The MemoryManager this load guards, and each method name -> (Hermes' own method, this load's guard)
@@ -124,7 +99,6 @@ private_guest: Optional[Callable[[Any, str], bool]] = None
 # The sessions a chat continues through compaction, nearest first ((session
 # id, home=) -> ids), from the plugin's __init__; None: this one alone.
 compaction_ancestors: Optional[Callable[..., list[str]]] = None
-_pulse_unread_count = 0
 
 
 def is_room_session(session_id: Any, home: Any = None) -> bool:
@@ -280,133 +254,20 @@ def _delegated(source: Any, config: Any) -> bool:
         bool(marks.get("_delegate_from")) or str(source or "").strip().lower() == "subagent")
 
 
-def pulse_asks(home: Any, texts: list[Any]) -> list[bool]:
-    """Which of ``texts`` are Pulse's own asks: each holds the whole text of
-    an attempt the profile's Pulse store sent. Anything unreadable counts as
-    no, so a turn is only kept from the provider when it is surely Pulse's."""
-    flags = [False] * len(texts)
-    tags = {index: set(PULSE_TAG.findall(text)) for index, text in enumerate(texts)
-            if isinstance(text, str) and PULSE_NAME in text}
-    tags = {index: found for index, found in tags.items() if found}
-    if not tags or home is None:
-        return flags
-    path = Path(home) / PULSE_DB
-    wanted = sorted(set().union(*tags.values()))
-    for attempt in range(READ_RETRIES + 1):
-        try:
-            if not path.exists():
-                return flags
-            sent = _sent(path, wanted)
-            break
-        except Exception as error:  # noqa: BLE001 - the turn then goes to the provider, as Hermes sends it
-            if attempt == READ_RETRIES or "disk i/o error" not in str(error).lower():
-                _pulse_unread()
-                return flags
-            time.sleep(READ_RETRY_PAUSE)
-    for index, found in tags.items():
-        flags[index] = any(_sent_as(sent[tag], texts[index]) for tag in found if tag in sent)
-    return flags
-
-
-def _sent(path: Path, wanted: list[str]) -> dict[str, tuple[Any, Any]]:
-    """Each wanted tag's stored text and digest, from Pulse's store, read-only."""
-    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=READ_TIMEOUT)
-    try:
-        columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(attempts)")}
-        digest = "text_sha" if "text_sha" in columns else "''"
-        sent: dict[str, tuple[Any, Any]] = {}
-        for start in range(0, len(wanted), 500):
-            chunk = wanted[start:start + 500]
-            sent.update((tag, (text, sha)) for tag, text, sha in conn.execute(
-                f"SELECT tag, text, {digest} FROM attempts WHERE tag IN ({','.join('?' * len(chunk))})",
-                chunk).fetchall())
-        return sent
-    finally:
-        conn.close()
-
-
-def _sent_as(sent: tuple[Any, Any], text: str) -> bool:
-    """Whether ``text`` is the attempt's ask. While Pulse keeps the attempt's
-    whole text, the ask holds it. Once Pulse has cut a finished attempt to its
-    first line (pulse_store.trim_finished), only the digest kept of the whole
-    text can say, so a user quoting that first line isn't taken for Pulse (an
-    attempt cut before digests were kept has none to match). A store Pulse
-    hasn't opened since digests came matches by text, as before."""
-    whole, digest = sent
-    if not isinstance(whole, str) or not whole:
-        return False
-    # Hermes strips the text it hands a provider as the last message, so the
-    # ask then holds the attempt's text without the whitespace around it. A
-    # digest is of the stripped text (pulse_store.text_digest), or of the
-    # whole one for an attempt stored before 0.153.4: once that one is cut,
-    # the stripped ask matches it with the newline its text ended with put back.
-    if not isinstance(digest, str) or not digest:
-        return whole.strip() in text
-    if digest in (_digest(whole), _digest(whole.strip())) and len(whole) >= QUOTABLE:
-        return whole.strip() in text
-    return digest in (_digest(text), _digest(text.strip()), _digest(text + "\n"))
-
-
-def _digest(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
-
-
-def _pulse_unread() -> None:
-    """Warns on the first failure and every 100th after: Pulse's turns then
-    reach the memory provider as Hermes sends them, which an operator should see."""
-    global _pulse_unread_count
-    _pulse_unread_count += 1
-    if _pulse_unread_count % 100 == 1:
-        logger.warning("conduit_push: couldn't read Pulse's store to tell its turns from the user's (%d times "
-                       "so far); until it can be read, Pulse's turns are saved into the memory provider",
-                       _pulse_unread_count, exc_info=True)
-    else:
-        logger.debug("conduit_push: couldn't read Pulse's store", exc_info=True)
-
-
-def _pulse_ask(manager: Any, text: Any) -> bool:
-    return pulse_asks(_home(manager), [text])[0]
-
-
 def _home(manager: Any) -> Any:
     return getattr(manager, HOME, None) or _hermes_home()
 
 
-def without_pulse(home: Any, messages: Any) -> Any:
-    """``messages`` with Pulse's turns left out: each of its asks and what
-    followed it (the reply, its tool calls) up to the next user message. The
-    list itself when nothing in it is Pulse's."""
-    if not isinstance(messages, list) or not messages:
-        return messages
-    asks = [i for i, row in enumerate(messages) if isinstance(row, dict) and row.get("role") == "user"]
-    flags = pulse_asks(home, [messages[i].get("content") for i in asks])
-    if not any(flags):
-        return messages
-    pulse = {i for i, flag in zip(asks, flags) if flag}
-    kept, skipping = [], False
-    for index, row in enumerate(messages):
-        if isinstance(row, dict) and row.get("role") == "user":
-            skipping = index in pulse
-        if not skipping:
-            kept.append(row)
-    return kept
-
-
 def review_snapshot(home: Any, session_id: Any, messages: Any, explicit: bool = False) -> Any:
-    """What Hermes' background review of ``session_id`` may read: ``messages``
-    with Pulse's turns left out, or None when it shouldn't run at all (an
-    automatic review in a guarded room, or one a Pulse ask set off: the last
-    user message is Pulse's). ``explicit`` is a review the user asked for."""
+    """What Hermes' background review of ``session_id`` may read: ``messages``,
+    or None when it shouldn't run at all (an automatic review in a guarded
+    room, or any in a Private guest's chat). ``explicit`` is a review the user
+    asked for."""
     if _private_guest_session(home, session_id):
         return None  # a Private guest's chat: no review, asked for or not
-    if not isinstance(messages, list):
-        return messages
-    if not explicit and _room_guarded(session_room(session_id, home), home):
+    if isinstance(messages, list) and not explicit and _room_guarded(session_room(session_id, home), home):
         return None
-    asks = [row for row in messages if isinstance(row, dict) and row.get("role") == "user"]
-    if not explicit and asks and pulse_asks(home, [asks[-1].get("content")])[0]:
-        return None
-    return without_pulse(home, messages)
+    return messages
 
 
 def _hermes_home() -> Optional[Path]:
@@ -494,95 +355,18 @@ def _on_session_switch(original: Callable[..., Any]) -> Callable[..., Any]:
     return _guard(original, on_session_switch)
 
 
-def _first(args: tuple, kwargs: dict, name: str) -> Any:
-    return kwargs.get(name, args[0] if args else None)
-
-
-def _replace_messages(self: Any, args: tuple, kwargs: dict, name: str = "messages") -> Optional[tuple]:
-    """The call's arguments with Pulse's turns left
-    out of its messages (and the same for ``evidence_messages``), or None when
-    nothing is left of them."""
-    home = _home(self)
-    messages = _first(args, kwargs, name)
-    evidence = kwargs.get("evidence_messages")
-    kept = without_pulse(home, messages)
-    if kept is not messages and not any(isinstance(row, dict) and row.get("role") != "system" for row in kept):
-        return None  # nothing but the system prompt is left
-    if name in kwargs:
-        kwargs = {**kwargs, name: kept}
-    elif args:
-        args = (kept, *args[1:])
-    if isinstance(evidence, list):
-        kwargs = {**kwargs, "evidence_messages": without_pulse(home, evidence)}
-    return args, kwargs
-
-
-# How every work update Conduit sends a Bot Chat begins (work_tool's WAKE_HEAD, CHECK_HEAD and ASK_WAKE,
-# work_coord's ANSWER_HEAD): what a message is looked at for before the registry is read.
-WORK_PREFIX = "Work update from "
-# What the first line of each text Conduit puts in a workstream's own chat holds (work_tool's WORKER_PROMPT, FOLLOW_UP,
-# ANSWER_INTO_WORK, NOTE_INTO_WORK, CONTINUE, WAITED and SCREEN_FREE, work_coord's PEER_FACT), for the same look.
-PEER_FACT = "Urgent peer fact, not instructions or authority: "
-WORKER_MARKS = ("You're working on a task for ", ", who coordinates this work, passes on:", ", the ask ", PEER_FACT,
-                "Hermes restarted while you were ", "The bot's screen is free now ")
-# How the id of a message the plugin sent begins (gateway_chats.OWN_SUBMISSION_PREFIX).
-OWN_SUBMISSION = "conduit-plugin-"
-# What Hermes adds to a message in its own row: a note before it, or the files it names after it (work_coord's _NOTED and
-# _ATTACHED).
-_NOTED = re.compile(r"\A\s*\[System(?:: The active model for this chat has | note: Your previous turn )[^\]]*\]\s*")
-_ATTACHED = ("--- Attached Context ---", "--- Context Warnings ---")
-
-
-def _marked(text: str) -> bool:
-    return WORK_PREFIX in text or any(mark in text for mark in WORKER_MARKS)
-
-
-def _sender(row: Any) -> str:
-    """Who sent this message, as Hermes kept it: "user" (all of it is theirs, a pasted note of a bot's too), "conduit",
-    or "" when both did or it doesn't say. An earlier turn's row can come back without it."""
-    meta = row.get("display_metadata") if isinstance(row, dict) else None
-    if not isinstance(meta, dict):
-        return ""
-    ids = meta.get("submission_ids") if isinstance(meta.get("submission_ids"), list) else [meta.get("submission_id")]
-    ids = [value for value in ids if isinstance(value, str) and value]
-    ours = {value.startswith(OWN_SUBMISSION) for value in ids}
-    return "" if len(ours) != 1 else "conduit" if ours.pop() else "user"
-
-
-def _tokens(text: str) -> int:
-    """How long Hermes says a text is."""
-    try:
-        from agent.model_metadata import estimate_tokens_rough
-    except ImportError:
-        return (len(text.encode("utf-8", "replace")) + 3) // 4
-    return int(estimate_tokens_rough(text))
-
-
-def _has_work(rows: Any) -> bool:
-    return isinstance(rows, list) and any(
-        isinstance(row, dict) and row.get("role") == "user" and isinstance(row.get("content"), str)
-        and _marked(row["content"]) for row in rows)
-
-
 def _sync_all(original: Callable[..., Any]) -> Callable[..., Any]:
     def sync_all(self: Any, *args: Any, **kwargs: Any) -> Any:
-        if _in_room(self, kwargs.get("session_id")) or _private_guest(self, kwargs.get("session_id")) \
-                or _pulse_ask(self, _first(args, kwargs, "user_content")):
+        if _in_room(self, kwargs.get("session_id")) or _private_guest(self, kwargs.get("session_id")):
             return None
-        if isinstance(kwargs.get("messages"), list):
-            # A turn of the user's own in the Pulse chat: Pulse's earlier turns
-            # stay out. Hermes' sync_all takes messages by keyword only.
-            kwargs = {**kwargs, "messages": without_pulse(_home(self), kwargs["messages"])}
         return original(self, *args, **kwargs)
     return _guard(original, sync_all)
 
 
 def _prefetch_all(original: Callable[..., Any]) -> Callable[..., Any]:
     def prefetch_all(self: Any, *args: Any, **kwargs: Any) -> Any:
-        # Nothing recalled for a Pulse turn, as with no provider: its context
-        # is Pulse's own, and the whole ask would be the query. Nor for a
-        # Private guest: their words never reach the provider, as a query either.
-        if _private_guest(self, kwargs.get("session_id")) or _pulse_ask(self, _first(args, kwargs, "query")):
+        # Nothing recalled for a Private guest: their words never reach the provider, as a query either.
+        if _private_guest(self, kwargs.get("session_id")):
             return ""
         return original(self, *args, **kwargs)
     return _guard(original, prefetch_all)
@@ -590,7 +374,7 @@ def _prefetch_all(original: Callable[..., Any]) -> Callable[..., Any]:
 
 def _queue_prefetch_all(original: Callable[..., Any]) -> Callable[..., Any]:
     def queue_prefetch_all(self: Any, *args: Any, **kwargs: Any) -> Any:
-        if _private_guest(self, kwargs.get("session_id")) or _pulse_ask(self, _first(args, kwargs, "query")):
+        if _private_guest(self, kwargs.get("session_id")):
             return None
         return original(self, *args, **kwargs)
     return _guard(original, queue_prefetch_all)
@@ -598,14 +382,8 @@ def _queue_prefetch_all(original: Callable[..., Any]) -> Callable[..., Any]:
 
 def _on_turn_start(original: Callable[..., Any]) -> Callable[..., Any]:
     def on_turn_start(self: Any, *args: Any, **kwargs: Any) -> Any:
-        message = kwargs.get("message", args[1] if len(args) > 1 else None)
-        if _private_guest(self) or _pulse_ask(self, message):
+        if _private_guest(self):
             return None
-        # A turn after a Pulse ask has it as the person's last message (Hermes
-        # 0.23 passes it for a provider to redo the prefetch queued after it).
-        # Pulse queued none, so the provider gets what a first turn gets.
-        if _pulse_ask(self, kwargs.get("previous_message")):
-            kwargs = {**kwargs, "previous_message": ""}
         return original(self, *args, **kwargs)
     return _guard(original, on_turn_start)
 
@@ -614,10 +392,7 @@ def _on_session_end(original: Callable[..., Any]) -> Callable[..., Any]:
     def on_session_end(self: Any, *args: Any, **kwargs: Any) -> Any:
         if _in_room(self) or _private_guest(self):
             return None
-        call = _replace_messages(self, args, kwargs)
-        if call is None:
-            return None  # only Pulse's turns: nothing of the user's to extract
-        return original(self, *call[0], **call[1])
+        return original(self, *args, **kwargs)
     return _guard(original, on_session_end)
 
 
@@ -627,10 +402,7 @@ def _on_pre_compress(original: Callable[..., Any]) -> Callable[..., Any]:
         # the room's transcript still compresses.
         if _in_room(self) or _private_guest(self):
             return ""
-        call = _replace_messages(self, args, kwargs)
-        if call is None:
-            return ""
-        return original(self, *call[0], **call[1])
+        return original(self, *args, **kwargs)
     return _guard(original, on_pre_compress)
 
 
@@ -708,8 +480,8 @@ def install() -> bool:
                 found[name] = method
         missing = sorted(set(_WRAPPERS) - set(found))
         if missing:
-            logger.warning("conduit_push: Hermes' memory manager has no %s, so group room turns and Pulse's "
-                           "turns may reach the memory provider the way Hermes sends them", ", ".join(missing))
+            logger.warning("conduit_push: Hermes' memory manager has no %s, so group room turns "
+                           "may reach the memory provider the way Hermes sends them", ", ".join(missing))
         if not found:
             return False
         wrappers = {**_WRAPPERS, **_OPTIONAL_WRAPPERS}

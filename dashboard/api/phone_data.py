@@ -7,9 +7,6 @@ from __future__ import annotations
 import asyncio
 import re
 import sqlite3
-import sys
-import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -588,102 +585,17 @@ def _clear_rule_jobs() -> None:
 
 
 def _location_ingest(body: Any) -> Dict[str, Any]:
-    result = _location_call(lambda store: store.ingest(body, reply=_location_spots))
+    result = _location_call(lambda store: store.ingest(body))
     fired = result.pop("rules_fired", [])
     result["rules_fired"] = len(_start_rule_jobs(fired))
-    _location_tell_pulse(result.pop("moments", []))
-    for key in ("spot_entries", "spots_room", "spots_watching", "spots_keep"):
-        result.pop(key, None)
     return result
-
-
-def _location_spots(device_id: str, result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """What goes back, sealed, to a phone that watches shops for Pulse
-    (pulse_spots): the shops it said the user walked into become moments
-    in the profile whose watch each was, and the reply lists what to watch
-    now, every reading profile's. Only where Pulse runs; the batch is
-    stored whatever happens here, and a failure sends no list (the phone
-    keeps watching what it has until its time runs out). Paused, or sharing
-    in the background at less than Precise: an empty list. An older batch
-    arriving late (stale) says nothing either way: no list."""
-    try:
-        spots = core._plugin_package_module("pulse_spots")
-        places = core._plugin_package_module("pulse_places")
-        pulse_store = core._plugin_package_module("pulse_store")
-        if result.get("stale"):
-            return None
-        if not result.get("spots_watching"):
-            return {"spots": []}
-        homes = places.homes(Path(core._calls_home()))
-        now = time.time()
-        if spots.entered(homes, device_id, result.get("spot_entries") or [], now, keep=result.get("spots_keep", True)):
-            _wake_running_pulse()
-        if result.get("spots_room") is not None:
-            for home in homes:
-                if (home / pulse_store.DB_NAME).exists():
-                    spots.phone_said(pulse_store.open_store(home), result["spots_room"], now)
-        return spots.reply(homes, now)
-    except Exception:  # noqa: BLE001 — taking the phone's batch never fails on Pulse
-        logger.warning("conduit_push: location couldn't tell Pulse about shops walked into", exc_info=True)
-        return None
-
-
-def _location_tell_pulse(moments: Any) -> None:
-    """Arrivals and departures at saved places in: Pulse makes due what
-    waits for them (pulse_places), with Where you are on, here and in each
-    profile that reads this location. Only where Pulse runs; the batch is
-    stored whatever happens here."""
-    if not moments:
-        return
-    try:
-        pulse_store = core._plugin_package_module("pulse_store")
-        places = core._plugin_package_module("pulse_places")
-        told = False
-        for home in places.homes(Path(core._calls_home())):
-            if not (home / pulse_store.DB_NAME).exists():
-                continue  # Pulse never turned on there: leave no file behind
-            try:
-                told = places.arrived(pulse_store.open_store(home), moments, time.time()) or told
-            except Exception:  # noqa: BLE001 — the others still hear it
-                logger.warning("conduit_push: location couldn't tell a profile's Pulse about arrivals or departures",
-                               exc_info=True)
-        if told:
-            _wake_running_pulse()  # a loop in another profile's process finds them on its next tick
-    except Exception:  # noqa: BLE001 — taking the phone's batch never fails on Pulse
-        logger.warning("conduit_push: location couldn't tell Pulse about arrivals or departures", exc_info=True)
 
 
 def _location_wipe(device_id: Any) -> Dict[str, Any]:
-    readers = _location_pulse_homes()  # before the wipe ends their sharing
     result = _location_call(lambda store: store.wipe(device_id))
     result.pop("rule_jobs", None)
     _clear_rule_jobs()
-    _location_forget_pulse(readers, device_id)
     return result
-
-
-def _location_pulse_homes() -> List[Path]:
-    try:
-        return core._plugin_package_module("pulse_places").homes(Path(core._calls_home()))
-    except Exception:  # noqa: BLE001 — this home's at least
-        logger.warning("conduit_push: location couldn't list the profiles that read it", exc_info=True)
-        return [Path(core._calls_home())]
-
-
-def _location_forget_pulse(homes: List[Path], device_id: Optional[str]) -> None:
-    """A wipe deletes the arrivals and departures Pulse kept a day too
-    (that device's, or all), wherever this location reached."""
-    try:
-        pulse_store = core._plugin_package_module("pulse_store")
-    except Exception:  # noqa: BLE001 — they go within a day anyway
-        logger.warning("conduit_push: location wipe couldn't clear Pulse's moments", exc_info=True)
-        return
-    for home in homes:
-        try:
-            if (home / pulse_store.DB_NAME).exists():
-                pulse_store.open_store(home).clear_moments(device_id)
-        except Exception:  # noqa: BLE001 — they go within a day anyway
-            logger.warning("conduit_push: location wipe couldn't clear Pulse's moments", exc_info=True)
 
 
 def _location_remove_rule(rule_id: str) -> Dict[str, Any]:
@@ -730,8 +642,7 @@ async def post_location_ingest(request: Request, response: Response,
 # (/inbox/ingest) after agreeing a key once (/inbox/key), straight over the
 # dashboard connection, never through the push relay. No chat turn and no
 # push: the conduit_inbox tool reads them (inbox_store.py,
-# conduit-inbox.sqlite3), and Pulse, when it's on, reads them in its report
-# and checks the user's watches when new ones arrive. Status reports counts
+# conduit-inbox.sqlite3). Status reports counts
 # only. Conduit's Settings page reads a device's own events back sealed for
 # it (/inbox/list), deletes the ones the user picks (/inbox/delete), and
 # wipe deletes a device's or everything.
@@ -831,42 +742,7 @@ async def post_inbox_ingest(request: Request, response: Response, profile: Optio
 
 def _inbox_ingest(body: Any) -> Dict[str, Any]:
     result = _inbox_call(lambda store: store.ingest(body))
-    if result.get("stored"):
-        _inbox_tell_pulse()
     return result
-
-
-def _inbox_tell_pulse() -> None:
-    """New events in: Pulse checks the user's open watches against them
-    (pulse_followup.inbox_arrived). Only where Pulse runs, on this home;
-    the events are stored whatever happens here."""
-    try:
-        pulse_store = core._plugin_package_module("pulse_store")
-        followup = core._plugin_package_module("pulse_followup")
-        home = Path(core._calls_home())
-        if not (home / pulse_store.DB_NAME).exists():
-            return  # Pulse never turned on: leave no file behind
-        if followup.inbox_arrived(pulse_store.open_store(home), time.time()):
-            _wake_running_pulse()
-    except Exception:  # noqa: BLE001 — logging an event never fails on Pulse
-        logger.warning("conduit_push: inbox couldn't tell Pulse about new events", exc_info=True)
-
-
-def _wake_running_pulse() -> int:
-    """Wakes the Pulse loop running in this process: the copy Hermes loaded
-    with the plugin (pulse.register started its thread), not an import of
-    the dashboard's own, whose wake event no loop waits on. A loop in
-    another process finds the marker inbox_arrived left on its next tick
-    (pulse.TICK_S). How many loops it woke."""
-    woken = 0
-    for name, module in list(sys.modules.items()):
-        if module is None or name.rsplit(".", 1)[-1] != "pulse":
-            continue
-        thread, wake = getattr(module, "_thread", None), getattr(module, "wake", None)
-        if callable(wake) and isinstance(thread, threading.Thread) and thread.is_alive():
-            wake()
-            woken += 1
-    return woken
 
 
 @router.post("/inbox/list")
@@ -887,26 +763,12 @@ async def post_inbox_delete(request: Request, response: Response, profile: Optio
 
 def _inbox_delete(body: Any) -> Dict[str, Any]:
     result = _inbox_call(lambda store: store.delete_events(body))
-    _inbox_forget_pulse(body["device_id"], body["ids"])  # delete_events checked both
     return result
 
 
 def _inbox_wipe(device_id: Optional[str]) -> Dict[str, Any]:
     result = _inbox_call(lambda store: store.wipe(device_id))
-    _inbox_forget_pulse(device_id)
     return result
-
-
-def _inbox_forget_pulse(device_id: Optional[str], events: Optional[list] = None) -> None:
-    """Events deleted (``events`` of a device's, all of one device's, or
-    every one with no device): the deadlines Pulse memory kept from them go
-    at once (pulse_memory.forget_deleted), whether or not Pulse is on. The
-    events are deleted whatever happens here, and Pulse's loop catches what
-    this couldn't (pulse_memory.forget_inbox)."""
-    try:
-        core._plugin_package_module("pulse_memory").forget_deleted(Path(core._calls_home()), device_id, events)
-    except Exception:  # noqa: BLE001 — deleting events never fails on Pulse
-        logger.warning("conduit_push: inbox couldn't tell Pulse about deleted events", exc_info=True)
 
 
 @router.post("/inbox/wipe")

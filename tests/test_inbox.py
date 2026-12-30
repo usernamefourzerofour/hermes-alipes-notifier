@@ -429,24 +429,6 @@ def test_the_delete_route_takes_the_largest_delete_the_store_does(monkeypatch, t
     assert deleted.status_code == 200 and deleted.json()["deleted"] == 0
 
 
-def test_new_events_wake_the_pulse_loop_that_runs_here(monkeypatch):
-    import threading
-    woken = []
-    stop = threading.Event()
-    running = threading.Thread(target=stop.wait, daemon=True)
-    running.start()
-    try:
-        live = types.SimpleNamespace(_thread=running, wake=lambda: woken.append("live"))
-        idle = types.SimpleNamespace(_thread=None, wake=lambda: woken.append("idle"))
-        monkeypatch.setitem(sys.modules, "hermes_plugins.conduit_push.pulse", live)
-        monkeypatch.setitem(sys.modules, "conduit_push_dashboard_pkg.pulse", idle)
-        # Other suites may leave a real loop running in this process too.
-        assert api.phone_data._wake_running_pulse() >= 1
-        assert woken == ["live"]  # the running loop, not an import whose thread never started
-    finally:
-        stop.set()
-
-
 def test_the_route_caps_follow_the_store_limits():
     # The routes can't import inbox_store when they load; this keeps their
     # caps in step with it.

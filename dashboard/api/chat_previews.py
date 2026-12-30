@@ -22,7 +22,7 @@ def read_latest_preview(body: Any) -> Dict[str, Any]:
     if not isinstance(body, dict) or not isinstance(body.get("ids"), list):
         raise core.TokenError(400, "Expected a JSON object with ids")
     module = core._plugin_package_module("chat_unread")
-    hermes = core._plugin_package_module("pulse_hermes")
+    hermes = core._plugin_package_module("chat_rows")
     from hermes_constants import get_hermes_home
 
     try:

@@ -248,15 +248,6 @@ def test_a_reply_quieted_for_the_computer_isnt_a_quiet_turn_for_its_notification
     assert store.newest(["s-1"])["quiet"] is False
 
 
-def test_pulse_still_pushes_while_the_computer_is_in_use(turn, monkeypatch):
-    # Pulse's pushes are the phone's own feed: the in-use report doesn't quiet them.
-    monkeypatch.setattr(plugin.pulse, "is_pulse_turn", lambda session_id, turn_id: True)
-    monkeypatch.setattr(plugin.pulse, "pushes", lambda *args: True)
-    monkeypatch.setattr(plugin.pulse, "push_copy", lambda *args: {"title": "Pulse", "title_label": "pulse", "body": "1 item."})
-    on_screen.mark_in_use(turn.home, "mac", 90)
-    assert turn() == ["response.ready"]
-
-
 def test_a_scheduled_jobs_run_still_pushes_while_the_computer_is_in_use(turn, monkeypatch):
     monkeypatch.setattr(plugin.cron_runs, "job_id", lambda session_id, task_id: "job-1")
     on_screen.mark_in_use(turn.home, "mac", 90)

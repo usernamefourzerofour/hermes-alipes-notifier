@@ -10,7 +10,7 @@ Chat and group rooms all are), the plugin reads the setting again from that
 chat's profile and puts it on the agent. Chats on messaging platforms read it
 every turn already and are left alone.
 
-The same wrapper keeps Pulse's turns and guarded group rooms out of the
+The same wrapper keeps guarded group rooms out of the
 review (room_memory.review_snapshot, hermes-conduit#3515).
 
 A second wrapper, around Hermes' summary of a review
@@ -161,8 +161,7 @@ def _review_changes() -> Any:
 
 
 def _fenced(agent: Any, args: tuple, kwargs: dict) -> Optional[tuple[tuple, dict]]:
-    """The review's arguments with Pulse's turns left out of what it reads,
-    or None when it shouldn't run: a Pulse ask set it off, or it's in a
+    """The review's arguments, or None when it shouldn't run: it's in a
     guarded group room (room_memory.review_snapshot, hermes-conduit#3515).
     Anything unexpected runs the review as Hermes called it."""
     try:

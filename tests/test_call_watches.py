@@ -648,10 +648,10 @@ def test_crons_toolsets_as_a_jobs_own_list_keep_mcp_servers_out(monkeypatch, cho
 @pytest.fixture
 def travelling(monkeypatch):
     """Noon UTC on the host; the phone's zone is ``zone[0]``."""
-    pulse_report = _load("conduit_push.pulse_report", ROOT / "pulse_report.py")
+    phone_store = _load("conduit_push.phone_store", ROOT / "phone_store.py")
     noon = datetime(2026, 10, 11, 12, 0, tzinfo=timezone.utc)
     zone = ["Asia/Tokyo"]
-    monkeypatch.setattr(pulse_report, "phone_zone", lambda _home: zone[0])
+    monkeypatch.setattr(phone_store, "phone_zone", lambda _home: zone[0])
     monkeypatch.setattr(watches, "_clock", noon.timestamp)
     monkeypatch.setattr(watches, "_host_now", lambda: noon)
     return zone

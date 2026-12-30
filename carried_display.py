@@ -1,7 +1,7 @@
 """A row a compaction carries into the chat's next part keeps what it was shown as.
 
 Conduit's own turns into a chat are hidden (``prompt.submit`` with
-``display_kind: "hidden"``): a bot's work update from its workstreams, Pulse's
+``display_kind: "hidden"``): an earlier version's work update or Pulse's
 turns, the predictive nudge. No client draws a hidden row as a message.
 
 A context engine plugin returns the rows it keeps from ``compress()``, and

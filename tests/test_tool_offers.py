@@ -1,6 +1,4 @@
 """Tools that only Conduit can act on are offered once a Conduit uses the profile (notifier#1476)."""
-import importlib
-import sqlite3
 import sys
 import types
 
@@ -18,7 +16,6 @@ def _registered():
     ctx = types.SimpleNamespace(register_tool=lambda **tool: tools.update({tool["name"]: tool}))
     for module in {id(module): module for module in GATED.values()}.values():
         module.register(ctx, is_child=lambda _session: False)
-    plugin.pulse_asks.register(ctx, is_child=lambda _session: False)
     return tools
 
 
@@ -32,7 +29,7 @@ def conduit(monkeypatch):
 
 def test_every_gated_tool_has_a_check(conduit):
     tools = _registered()
-    for name in (*GATED, "conduit_pulse_add"):
+    for name in GATED:
         assert callable(tools[name].get("check_fn")), name
 
 
@@ -65,32 +62,3 @@ def test_a_store_that_cant_be_read_offers_nothing(monkeypatch):
     monkeypatch.setattr(plugin.client, "load_state", broken)
     monkeypatch.setattr(plugin.PresentStore, "used_recently", broken)
     assert plugin.conduit_here.available() is False
-
-
-def test_pulse_add_is_offered_only_while_pulse_is_on(monkeypatch, tmp_path):
-    pulse_store = importlib.import_module(plugin.pulse_asks.__package__ + ".pulse_store")
-    monkeypatch.setattr(plugin.pulse_asks, "pulse_home", lambda *_args: (tmp_path, None))
-    check = _registered()["conduit_pulse_add"]["check_fn"]
-    db = tmp_path / pulse_store.DB_NAME
-    assert check() is False and not db.exists(), "a host that never turned Pulse on keeps no store"
-    store = plugin.pulse.open_store(tmp_path)
-    assert check() is False
-    store.set("enabled", True)
-    assert check() is True
-    store.set("enabled", False)
-    assert check() is False
-    store.set("enabled", True)
-    monkeypatch.setattr(pulse_store, "enabled_read_only", lambda *_a, **_k: (_ for _ in ()).throw(OSError("busy")))
-    assert check() is True, "a read that fails isn't taken for off: the tool's answer says what happened"
-
-
-def test_a_pulse_store_that_isnt_a_database_is_off(tmp_path):
-    pulse_store = importlib.import_module(plugin.pulse_asks.__package__ + ".pulse_store")
-    db = tmp_path / pulse_store.DB_NAME
-    db.write_bytes(b"")
-    assert pulse_store.enabled_read_only(db) is False, "empty: never set up"
-    db.write_bytes(b"not a database at all, just some bytes" * 4)
-    assert pulse_store.enabled_read_only(db) is False, "cut short or overwritten: reading again won't say on"
-    db.unlink()
-    sqlite3.connect(db).execute("CREATE TABLE other (x)").connection.commit()
-    assert pulse_store.enabled_read_only(db) is False, "no settings table: Pulse's default"

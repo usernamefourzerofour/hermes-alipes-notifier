@@ -69,8 +69,7 @@ SCHEMA: dict[str, Any] = {
         "when the report is ready\"), and for the result of a scheduled job or a long task. The title says what "
         "happened in a few words (\"Report finished\"); the body says the result in a sentence or two, only "
         "what this turn actually found or did. It goes with your final reply, so still end the turn with the "
-        "full answer, and it follows the user's notification settings: they may see only the chat's name. A Pulse "
-        "check writes its own notification, so this one isn't used there. It doesn't ring; to call the user, use "
+        "full answer, and it follows the user's notification settings: they may see only the chat's name. It doesn't ring; to call the user, use "
         "conduit_call_user. To update a notification you sent earlier instead of adding another (\"Report in "
         "progress\", later \"Report ready\"), give both the same key; a key is shared by this profile's chats and "
         "scheduled jobs. Set quiet for an update that shouldn't make a sound or show a banner."
@@ -110,7 +109,6 @@ SCHEMA: dict[str, Any] = {
         "required": ["title", "body"],
     },
 }
-
 
 
 class Headline(NamedTuple):

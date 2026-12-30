@@ -698,49 +698,12 @@ def _change_fields(store: PhoneStore, kind: str,
     return fields, target, device
 
 
-def proposed_add(args: dict[str, Any], store: PhoneStore | None = None) -> dict[str, Any]:
-    """What add_event or add_reminder with these arguments would ask the
-    phone for, checked as the write checks it but not written: a Pulse
-    suggestion (pulse_proposals; PhoneStore.check_change says what it
-    holds). Raises PhoneError as the write would."""
-    kind = args.get("action")
-    if kind not in ("add_event", "add_reminder"):
-        raise PhoneError("invalid", "Only add_event and add_reminder can be suggested")
-    store = store or _store()
-    fields, _, device = _change_fields(store, kind, args)
-    return naming_calendar(store.check_change(kind, fields, device=device["id"]))
-
-
-def naming_calendar(checked: dict[str, Any]) -> dict[str, Any]:
-    """A checked add (PhoneStore.check_change) with its calendar or list in
-    its fields, the phone's default when it named none."""
-    # The calendar or list the suggestion names, not the phone's default when it's added.
-    key = "calendar_id" if checked["kind"] == "add_event" else "list_id"
-    if checked["calendar_id"] and not checked["fields"].get(key):
-        checked["fields"] = {**checked["fields"], key: checked["calendar_id"]}
-    return checked
-
-
 def refusal(error: PhoneError) -> str:
-    """The calendar tool's answer to a change it refused, for a hook that
-    checks one the same way (pulse_proposals)."""
+    """The calendar tool's answer to a change it refused."""
     return _answer(ok=False, error=error.code, note=_error_note(error))
 
 
-def _not_while_pulse(session_id: Any) -> None:
-    """A change asked for from Pulse's chat while one of Pulse's turns is in
-    flight there is refused: Pulse's turns never change the phone (their
-    adds become suggestions, pulse_proposals), so a call that got past
-    Pulse's hook still can't write."""
-    from . import pulse
-
-    if pulse.home_chat_busy(session_id.strip() if isinstance(session_id, str) else ""):
-        raise PhoneError("pulse_turn", "Pulse is taking a turn in this chat, and nothing in it can change the phone. "
-                                       "Ask again once Pulse's message is in", status=409)
-
-
 def _write(store: PhoneStore, kind: str, args: dict[str, Any], session_id: Any, profile: str) -> dict[str, Any]:
-    _not_while_pulse(session_id)
     fields, target, device = _change_fields(store, kind, args)
     session = session_id.strip() if isinstance(session_id, str) else ""
     change = store.add_change(kind, fields, target or None, reason=args.get("reason"),
@@ -1043,7 +1006,6 @@ def _alarm_write(store: PhoneStore, kind: str, args: dict[str, Any], session_id:
     if stray:
         return {"ok": False, "error": "invalid", "note": f"{kind} doesn't take {', '.join(stray)}."}
     target = {"alarm_id": args.get("alarm_id")} if kind == "cancel_alarm" else None
-    _not_while_pulse(session_id)
     with store.reader("alarms", args.get("device"), for_change=True) as opened:
         if opened is None:
             raise PhoneError("nothing_shared", "No device lets Hermes set alarms and timers.")
@@ -1084,7 +1046,6 @@ def _shortcut_write(store: PhoneStore, args: dict[str, Any], session_id: Any, pr
     if stray:
         return {"ok": False, "error": "invalid", "note": f"run_shortcut doesn't take {', '.join(stray)}."}
     fields = {key: args[key] for key in ("shortcut", "input") if args.get(key) not in (None, "")}
-    _not_while_pulse(session_id)
     with store.reader("shortcuts", args.get("device"), for_change=True) as opened:
         if opened is None:
             raise PhoneError("nothing_shared", "No device lets Hermes run Shortcuts.")
@@ -1128,7 +1089,6 @@ def _contact_write(store: PhoneStore, args: dict[str, Any], session_id: Any, pro
         return {"ok": False, "error": "invalid", "note": "add makes a new contact: leave contact_id out."}
     fields = {key: args[key] for key in _CONTACT_ARGS if key in args and args[key] not in (None, "")}
     target = {"contact_id": args.get("contact_id")} if action != "add" else None
-    _not_while_pulse(session_id)
     with store.reader("contacts_edit", args.get("device"), for_change=True) as opened:
         if opened is None:
             raise PhoneError("nothing_shared", "No device lets Hermes change contacts.")
@@ -1245,7 +1205,6 @@ def _photo_send(store: PhoneStore, args: dict[str, Any], session_id: Any, profil
     photo_id = _text(args.get("photo_id"))
     if not photo_id:
         return {"ok": False, "error": "invalid", "note": "send needs photo_id, from search."}
-    _not_while_pulse(session_id)
     with store.reader("photos", args.get("device"), for_change=True) as opened:
         if opened is None:
             raise PhoneError("nothing_shared", "No device shares its photos with Hermes.")
@@ -1445,4 +1404,3 @@ def _ago(epoch: Any, now: float | None = None) -> str | None:
 
 def _answer(**fields: Any) -> str:
     return json.dumps(fields, ensure_ascii=False)
-

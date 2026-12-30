@@ -635,52 +635,21 @@ def test_push_event_carries_the_bots_name_beside_its_profile_id():
     assert "profile_name" not in redact_event(event)
 
 
-def test_a_pulse_push_says_how_many_things_it_brings():
-    event = push_event("response.ready", identifier="response:1", title_label="pulse.noticed", count=3)
-    assert event["title_label"] == "pulse.noticed" and event["count"] == 3
-    for count in (0, -1, 101, True, "3", None):
-        assert "count" not in push_event("response.ready", identifier="response:1", count=count)
-    assert "count" not in push_event("approval.needed", identifier="approval:1", count=3)
-    from e2e import INNER_FIELDS
-    assert "count" in INNER_FIELDS  # sealed with the rest of the content
-
-
-
-def test_a_pulse_push_says_how_many_cards_are_due():
-    assert push_event("response.ready", identifier="response:1", pulse_due=0)["pulse_due"] == 0
-    for count in (-1, 1001, True, "3", None):
-        assert "pulse_due" not in push_event("response.ready", identifier="response:1", pulse_due=count)
-    event = push_event("response.ready", identifier="response:1", pulse_due=3)
-    assert event["pulse_due"] == 3 and "pulse_due" not in redact_event(event)
-    assert "pulse_due" not in push_event("approval.needed", identifier="approval:1", pulse_due=3)
-
-
-def test_a_pulse_push_says_how_much_it_may_interrupt_and_whether_its_private():
-    event = push_event("response.ready", identifier="response:1", title_label="pulse.followup",
-                       body="Pulse has something for you.", level="time-sensitive", private=True)
-    assert (event["level"], event["private"]) == ("time-sensitive", True)
+def test_a_reply_says_how_much_it_may_interrupt():
+    event = push_event("response.ready", identifier="response:1", body="It's ready.", level="time-sensitive")
+    assert event["level"] == "time-sensitive"
     for level in ("critical", "Active", "", None, 1):
         assert "level" not in push_event("response.ready", identifier="response:1", level=level)
-    assert "private" not in push_event("response.ready", identifier="response:1", private="yes")
-    # Only a reply carries them.
-    other = push_event("approval.needed", identifier="approval:1", level="passive", private=True)
-    assert "level" not in other and "private" not in other
-    # Redaction keeps the level (routing) and drops `private` with the rest.
-    redacted = redact_event(event)
-    assert redacted["level"] == "time-sensitive" and "private" not in redacted
+    # Only a reply carries it.
+    assert "level" not in push_event("approval.needed", identifier="approval:1", level="passive")
+    # Redaction keeps it (routing).
+    assert redact_event(event)["level"] == "time-sensitive"
     assert "level" not in redact_event({**event, "level": "critical"})
+
 
 @pytest.mark.parametrize("label", ["", "approval", "Approval.Needed", "a.b.c.d", "phone.add event", 5])
 def test_push_event_drops_a_malformed_title_label(label):
     assert "title_label" not in push_event("approval.needed", identifier="approval:1", title_label=label)
-
-
-def test_redact_event_keeps_a_pulse_report_count():
-    event = push_event("response.ready", identifier="response:1", title="Pulse noticed 3 things",
-                       title_label="pulse.noticed", count=3)
-    redacted = redact_event(event)
-    assert redacted["title_label"] == "pulse.noticed" and redacted["count"] == 3
-    assert "count" not in redact_event({**event, "count": "3 secret things"})
 
 
 def test_redact_event_keeps_the_title_label_but_not_the_chat_title():
@@ -818,10 +787,6 @@ def test_no_push_shows_a_desktop_directive():
     assert push_event("response.ready", identifier="b", body=board)["body"] == "Your plan: 🗂 Board"
     page = plain_text('Your tracker:\n::page{id="habits-3f2a9c" v="2"}')
     assert push_event("response.ready", identifier="g", body=page)["body"] == "Your tracker: 📄 Page"
-    added = plain_text('Friday it is.\n\n::conduit-pulse{id="12" at="1796374800"}')
-    assert push_event("response.ready", identifier="p", body=added)["body"] == "Friday it is. Added to Pulse"
-    refused = plain_text('Hm.\n\n::conduit-pulse{error="pulse_off"}')
-    assert push_event("response.ready", identifier="q", body=refused)["body"] == "Hm. Not added to Pulse"
     approval = push_event("approval.needed", identifier="a", body="Show ::widget{name='x'} now?")
     assert approval["body"] == "Show 🗂 widget card now?"
     # Prose, code and CSS stay as written.

@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 
 from . import events
-from . import pulse_hermes as hermes
+from . import chat_rows as hermes
 
 # The most chats one read answers: a listing page.
 MAX_IDS = 200
@@ -53,7 +53,7 @@ def last_visible(home: Path, ids: Iterable[Any],
     has none. A chat this can't tell for is left out, and Conduit keeps its dot
     by count: ids past MAX_IDS, a chat whose newest NEWEST_ROWS shown rows are
     all silence markers, and one whose newest shown row's time isn't a number.
-    Ids that aren't text are left out. Raises pulse_hermes.HermesUnreadable
+    Ids that aren't text are left out. Raises chat_rows.HermesUnreadable
     when state.db can't be read. A chat whose turn is running is added to
     ``running``: its answer leaves out what that turn has written so far."""
     found: dict[str, Optional[float]] = {}
@@ -110,7 +110,7 @@ def latest_preview(home: Path, ids: Iterable[Any]) -> dict[str, Optional[dict[st
     row, but nobody typed it: it reads as a "note", a cron report as its job's
     name and the report (issue 4809), never as "You: …". A chat this can't
     tell for is left out, as ``last_visible`` leaves it out. Raises
-    pulse_hermes.HermesUnreadable when state.db can't be read."""
+    chat_rows.HermesUnreadable when state.db can't be read."""
     found: dict[str, Optional[dict[str, Any]]] = {}
     for chat_id, row in _newest_shown(home, ids, text_only=True).items():
         if row is None:
@@ -221,7 +221,7 @@ def _newest_shown(home: Path, ids: Iterable[Any], *, text_only: bool,
     conn = hermes._connect(home)
     try:
         # ``shown``: the row's own words, without a summary a compaction
-        # folded into it (pulse_hermes._shown), which the preview reads.
+        # folded into it (chat_rows._shown), which the preview reads.
         columns = f"role, content, {hermes._shown()} AS shown, display_kind, timestamp"
         if running is not None:
             stored = {row["name"] for row in conn.execute("PRAGMA table_info(messages)")}

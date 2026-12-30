@@ -64,7 +64,6 @@ BRIDGE_READS = frozenset({"tool_search", "tool_describe"})
 # The calendar's adds: never run on a Pulse turn. Called directly, each is
 # kept as a suggestion the user adds with one tap (pulse_proposals).
 ADDS = frozenset({"add_event", "add_reminder"})
-MAX_PROPOSALS = 2  # pulse_proposals.MAX_PER_TURN
 # Look-ups a turn may make, and a day's by label.
 MAX_PER_TURN = 6
 DAILY = {"maps": 20, "web": 10}
@@ -85,12 +84,6 @@ WHERE_USES = ("conduit_calendar (overview, calendars, events, free_busy, next, r
               "alarms), conduit_contacts (people), conduit_location (now, places, history, distance_to: where the "
               "user is) and conduit_maps (search, lookup, reverse_geocode, directions, travel_times)")
 SEARCH_USE = ", and web_search (a few words: no web addresses, nothing private about the user)"
-# Appended to a report's, follow-up's, brief's or held pick's note while look_first is on.
-LOOK_NOTE = ("Before you answer you may look things up, at most {limit} times, to check what the message brings "
-             "up or add a detail to it: {uses}. Don't bring up anything new from what you find. If adding "
-             "something to the calendar or reminders would help, conduit_calendar's add_event or add_reminder "
-             "makes it a suggestion the user adds with one tap, at most {proposals} a turn: say you suggested it, "
-             "never that it's done. Every other tool is blocked.")
 NOT_ALLOWED = "Pulse turns can't use {what}. They may look things up with {uses}."
 WHERE_BLOCK = ("Pulse turns can't use where the user is: name the places (\"near\" and \"from\" default to "
                "\"me\"), and not a saved place like home or work.")
@@ -138,11 +131,6 @@ class Verdict:
 def uses(turn: Turn) -> str:
     """What ``turn`` may look things up with, for its note and a block."""
     return (WHERE_USES if turn.where else USES) + (SEARCH_USE if turn.searches else "")
-
-
-def look_note(turn: Turn) -> str:
-    """The part of a Pulse turn's note that says what it may look up and suggest."""
-    return LOOK_NOTE.format(limit=MAX_PER_TURN, uses=uses(turn), proposals=MAX_PROPOSALS)
 
 
 def check(tool_name: Any, args: Any, turn: Turn,
