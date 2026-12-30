@@ -16,7 +16,7 @@ from typing import Any, Callable, Iterator
 
 from hermes_constants import get_hermes_home
 
-from . import (code_chats, explicit_progress, bot_chat_adopt, bot_chat_desktop, device_asks, call_tool, carried_display, carried_rows, call_watches, calls, chat_done_tool, chat_mute, chat_on_screen, clarify_loop, client, compacting_shown, compaction_skip, conduit_first, conduit_here, cron_bot_chat, cron_push_outcomes, cron_recovery_scope, cron_runs,
+from . import (code_chats, explicit_progress, bot_chat_adopt, bot_chat_desktop, device_asks, call_tool, carried_display, carried_rows, call_watches, calls, chat_done_tool, chat_mute, chat_on_screen, clarify_loop, client, compacting_shown, compaction_skip, conduit_first, conduit_here, cron_bot_chat, cron_push_outcomes, cron_runs,
                desktop_selected, dictation_vocabulary, forks, health_tool, helper_holds, helper_routes, hidden_silence, hook_gap, live_activity, live_steps,
                location_tool, maps_tool, memory_scan, notifications_clear, notify_tool, phone_tool, present_tool, profile_copies,                quiet_turns, reply_sources, reply_speed, resume_trace, review_notices,
                room_cleanup, room_cutoff,                room_memory, room_planner, room_pushes, room_rules, standing_notes,
@@ -156,10 +156,6 @@ def register(ctx: Any) -> None:
     # endpoint instead of the first provider with a key, and grok-4.7 takes
     # its reasoning setting (helper_routes).
     helper_routes.install()
-    # A cron run Hermes recovers after its process ended is delivered inside
-    # its profile's secrets, as an ordinary run is, instead of failing on
-    # every tick for good (cron_recovery_scope).
-    cron_recovery_scope.install()
     # A fork of a chat (the self-improvement review, /btw)
     # shares the chat's session id: its turn is never the
     # chat's (forks).
@@ -1121,7 +1117,6 @@ def _unload() -> None:
     compacting_shown.uninstall()
     helper_holds.uninstall()
     helper_routes.uninstall()
-    cron_recovery_scope.uninstall()
     room_rules.forget()
     review_notices.uninstall()
     forks.uninstall()
