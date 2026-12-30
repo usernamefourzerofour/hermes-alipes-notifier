@@ -3541,17 +3541,6 @@ card on the user's iPhone (0.251.0+, see Lock Screen progress).
   The line doesn't say what kind of chat it is (0.211.4+): it holds for a
   messaging chat and for an old Bot Chat whose repair waits for its next
   open.
-- On the gateway's own listener an old Bot Chat was such a chat: it was
-  carried over under the `tui` label its row had, and Hermes fixes a chat's
-  tools by that label. The plugin has Hermes open the profile's Bot Chat as
-  a desktop chat (`bot_chat_desktop.py` wraps
-  `gateway.session_local_migration.follow_bot_chat`; 0.211.3+): at its next
-  open while idle, Hermes commits the chat's policy with source `gui` and
-  the desktop toolsets, as it does for every chat Conduit creates. Only the
-  Bot Chat, and not one whose launch picked its toolsets; any other terminal
-  chat stays one. A gateway that serves several profiles loads the plugin
-  once for each: the repair stays on while any of them has the plugin
-  loaded (0.211.4+).
 - The report is kept on Hermes' in-memory record of that chat (up to 8, for
   15 minutes) and taken by the turn whose message has that hash, when the
   turn came from Conduit's socket. A message that steered or redirected a

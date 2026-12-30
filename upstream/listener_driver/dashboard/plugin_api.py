@@ -259,38 +259,6 @@ def _pulse_send(chat_id: str) -> Dict[str, Any]:
     return {"available": pulse_host.available(), "ok": sent.ok, "status": sent.status, "detail": sent.detail}
 
 
-# Hermes' own Bot Chat follow, held while a test runs the gateway without the plugin's wrapper on it.
-_UNWRAPPED: List[Any] = []
-
-
-def _bot_chat_desktop(on: bool) -> Dict[str, Any]:
-    """Takes the plugin's wrapper off Hermes' Bot Chat follow (bot_chat_desktop), or puts it back: a test
-    carries a Bot Chat over the way a gateway without the wrapper did."""
-    from gateway import session_local_migration as migration
-
-    flag = "__conduit_bot_chat_desktop__"
-    current = migration.follow_bot_chat
-    wrapped = bool(getattr(current, flag, False))
-    if on and _UNWRAPPED and not wrapped:
-        held = _UNWRAPPED.pop()
-        # Only one its load still has on duty (notifier#1175): an unloaded load's would outlive it.
-        holder = sys.modules.get("conduit_push_bot_chat_desktop")
-        on_duty = [entry[1] for entry in getattr(holder, "wrappers", []) if isinstance(entry, tuple)]
-        if held in on_duty:
-            migration.follow_bot_chat = held
-        elif on_duty:
-            migration.follow_bot_chat = on_duty[-1]
-    elif not on and wrapped:
-        _UNWRAPPED.append(current)
-        migration.follow_bot_chat = current.__wrapped__
-    return {"wrapped": bool(getattr(migration.follow_bot_chat, flag, False))}
-
-
-@router.get("/bot-chat-desktop")
-async def bot_chat_desktop(on: int) -> Dict[str, Any]:
-    return _bot_chat_desktop(bool(on))
-
-
 @router.get("/session-api-turn")
 async def session_api_turn() -> Dict[str, Any]:
     return await asyncio.to_thread(_session_api_turn)
