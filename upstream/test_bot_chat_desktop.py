@@ -1,9 +1,7 @@
-"""A Bot Chat from before the gateway owned sessions opens as a desktop chat (bot_chat_desktop).
+"""A Bot Chat from before the gateway owned sessions opens as a desktop chat.
 
-Hermes adopts such a row as the terminal chat its label says, without the
-desktop surface's tools, however often a desktop app opens it. The plugin has
-Hermes commit it as a desktop chat at its next open, and changes nothing else
-of it: checked against a real gateway.
+Hermes does this itself from v1.0.3 on, and changes nothing else of the chat:
+checked against a real gateway.
 """
 
 from __future__ import annotations
@@ -20,7 +18,7 @@ import pytest
 import yaml
 
 from conftest import ROOT
-from test_gateway_listener import DRIVER, ConduitSocket, _FakeModel, _resume, _submit, listener  # noqa: F401
+from test_gateway_listener import ConduitSocket, _FakeModel, _resume, _submit, listener  # noqa: F401
 
 
 def _tool_results(marker: str) -> List[str]:
@@ -71,9 +69,8 @@ def _rows(home: Path, session_id: str) -> List[tuple]:
 
 @pytest.fixture(scope="module")
 def carried(listener):
-    """A Bot Chat from before the gateway owned sessions, carried over the way a gateway without the
-    plugin's wrapper carried it: a ``tui`` row with its history, taken by a native resume (the plugin's
-    sweep, Hermes' bot relay), then opened by Conduit. Its profile turns two toolsets off for as long as
+    """A Bot Chat from before the gateway owned sessions, carried over by the gateway: a ``tui`` row
+    with its history, taken by a native resume (the plugin's sweep, Hermes' bot relay), then opened by Conduit. Its profile turns two toolsets off for as long as
     this module's tests of it run. Its id, the policy the gateway kept for it and its stored messages."""
     sid = f"old-bot-chat-{uuid.uuid4().hex[:8]}"
     config_path = listener.home / "config.yaml"
@@ -95,34 +92,25 @@ def carried(listener):
     async def opened(sock: ConduitSocket) -> None:
         await sock.result("session.resume", _resume(sid, True))
 
-    status, out = listener.plugin_call("bot-chat-desktop?on=0", plugin=DRIVER)
-    assert status == 200 and out == {"wrapped": False}, (status, out)
     try:
         outcome = _plugin_module("bot_chat_adopt").adopt(listener.home, sid)
         assert outcome == "adopted", outcome
         listener.run(opened)
         policy = _stored_policy(listener.home, sid)
-    finally:
-        status, out = listener.plugin_call("bot-chat-desktop?on=1", plugin=DRIVER)
-    assert status == 200 and out == {"wrapped": True}, (status, out)
-    try:
         yield {"sid": sid, "policy": policy, "rows": _rows(listener.home, sid)}
     finally:
         config_path.write_text(config_before)
 
 
-def test_hermes_opens_an_old_bot_chat_with_the_desktops_tools(carried, known_failure):
-    """Hermes adopts a row under the label it carries, so an old Bot Chat stays a terminal chat that is
-    refused ``desktop_preview`` however often a desktop app opens it."""
+def test_hermes_opens_an_old_bot_chat_with_the_desktops_tools(carried):
+    """The first open by a desktop app makes the old Bot Chat a desktop chat."""
     policy = carried["policy"]
-    known_failure((policy["source"], policy["platform"]) == ("gui", "desktop") and "desktop_ui" in policy["toolsets"],
-                  "old Bot Chat kept as a terminal chat",
-                  f"{policy['source']}/{policy['platform']}, desktop_ui in toolsets: {'desktop_ui' in policy['toolsets']}")
+    assert (policy["source"], policy["platform"]) == ("gui", "desktop"), policy
+    assert "desktop_ui" in policy["toolsets"], policy["toolsets"]
 
 
 def test_a_bot_chat_carried_over_as_a_terminal_chat_gets_the_desktops_tools(listener, carried):
-    """The plugin's part (bot_chat_desktop): the next open has Hermes commit the chat as a desktop chat,
-    so the desktop's tools work in the chat its owner uses most, and stays that way."""
+    """The desktop's tools work in the chat its owner uses most, and it stays a desktop chat."""
     sid = carried["sid"]
 
     async def script(sock: ConduitSocket) -> Dict[str, Any]:
