@@ -133,7 +133,8 @@ def _watch_call_turn() -> Dict[str, Any]:
 
 def _plugin_send(chat_id: str) -> Dict[str, Any]:
     """A hidden turn the plugin sends into a chat (session_broker.Broker.wake), as a voice call's is."""
-    session_broker = _conduit(".session_broker", "Broker")
+    # Loaded when first used, as the voice routes load it.
+    session_broker = _conduit(".core", "_plugin_package_module")._plugin_package_module("session_broker")
     from hermes_constants import get_hermes_home
 
     broker = session_broker.Broker(get_hermes_home())
