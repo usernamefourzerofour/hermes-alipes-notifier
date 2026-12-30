@@ -77,7 +77,6 @@ MODULES = (
     "media_models",
     "plugin_catalog",
     "desktop_plugins",
-    "event_routes",
     "dictation",
     "voice_messages",
     "project_pins",

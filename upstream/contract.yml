@@ -124,10 +124,6 @@ watch_paths:
   # agent/compaction/ in the 2026-12-26 canaries, commit_compaction (carried_rows.py) with them.
   - agent/conversation_compression.py
   - agent/compaction/conversation_compression*.py
-  # event_routes.py: post_gateway_admission's fire site and its kwargs (upstream/test_event_routes.py).
-  - gateway/run_inbound_consumer.py
-  # event_routes.on_dispatch: pre_gateway_dispatch's webhook fire site, just before admission (stage 2).
-  - gateway/platforms/webhook_ingress.py
   - tui_gateway/contracts/server_requests.py
   # guest_turns.py runs a guest's turn through the API server's sessions (POST /api/sessions, its chat/stream
   # SSE, DELETE): the routes, the event names and the body's author (upstream/test_guest_turns_upstream.py).
@@ -267,21 +263,6 @@ notes:
     hermes_id, which Conduit keeps per saved dashboard to know one Hermes saved at two addresses (issues
     2741, 2761). It must be one id for every profile of an install and stay the same across restarts; a
     Hermes without it (or one that raises) leaves the field out, and Conduit falls back to shared chats.
-  connector events: >-
-    event_routes.py brings an admitted email, Slack or other platform message that matches one of the bot's
-    rules to its Bot Chat from post_gateway_admission (gateway/run_inbound_consumer.py: session_key,
-    platform, source as SessionSource.to_dict, message_id, text; {"action": "handled"} skips the source
-    turn), shows it with cron_bot_chat.bot_chat_note or wakes it through bots.live_delivery's door keyed by
-    a 64-hex delivery id (feature map: "Connector events in a Bot Chat"; upstream/test_event_routes.py). A
-    renamed kwarg or a hook that fires before authorization would bring strangers' messages or none.
-    Webhook routes and MCP events (stage 2): pre_gateway_dispatch, which webhook_ingress.admit_producer
-    fires after the delivery's authorization and just before post_gateway_admission, gives
-    event_routes.on_dispatch the payload (event.raw_message) under the same source chat_id and message_id;
-    it only reads it (event type, action, title, link) and always allows. webhook_routes.py lists the routes
-    from the listener's launch home (hermes_constants.get_routing_process_hermes_home: config.yaml
-    platforms.webhook.extra.routes, webhook_subscriptions.json with mcp_event blocks) by their profile.
-    upstream/test_event_routes_webhook.py posts a signed delivery to the real WebhookAdapter. A hook
-    order change or a moved subscriptions file would lose a webhook event's type and link, or list no routes.
   context baseline: >-
     context_baseline.py measures a new chat's context before its first message (the composer's context
     ring, feature map: "Context ring before the first message"): `hermes prompt-size --json` run for the
@@ -1208,8 +1189,6 @@ imports:
     optional: ["get_pending_gateway_approval", "list_gateway_approvals"]
   approval.human_wait:
     optional: ["activity_heartbeat", "human_wait_window"]
-  bots.live_delivery:
-    optional: ["*"]
   cron:
     optional: ["jobs"]
   cron.executions:
@@ -1289,7 +1268,6 @@ imports:
     optional: ["ensure_mcp_discovery_before_agent_build"]
   hermes_cli.plugins:
     required: ["invoke_hook"]
-    optional: ["VALID_HOOKS"]
   hermes_cli.plugins_cmd:
     optional: ["_discover_all_plugins", "_get_disabled_set", "_get_enabled_set"]
   hermes_cli.plugins_cmd_catalog:
@@ -1316,7 +1294,7 @@ imports:
     optional: ["_config_profile_scope"]
   hermes_constants:
     required: ["*", "get_hermes_home"]
-    optional: ["get_default_hermes_root", "get_routing_process_hermes_home", "hermes_home_key", "reset_hermes_home_override", "set_hermes_home_override"]
+    optional: ["get_default_hermes_root", "hermes_home_key", "reset_hermes_home_override", "set_hermes_home_override"]
   hermes_state_wal:
     optional: ["apply_wal_with_fallback"]
   hermes_time:
@@ -1348,7 +1326,6 @@ imports:
     optional: ["_get_approval_timeout"]
   tools.bot_live_delivery:
     required: ["_bot_chat_tip"]
-    optional: ["*"]
   tools.calls:
     optional: ["handle_function_call"]
   tools.clarify_gateway:
@@ -1412,7 +1389,6 @@ module_paths:
   - approval/context
   - approval/gate
   - approval/human_wait
-  - bots/live_delivery
   - cron
   - cron/executions
   - cron/jobs
@@ -1551,11 +1527,6 @@ routes:
   - GET /e2e
   - POST /e2e
   - POST /e2e/rotate
-  - GET /event-routes
-  - POST /event-routes
-  - POST /event-routes/preview
-  - DELETE /event-routes/{rule_id}
-  - PATCH /event-routes/{rule_id}
   - GET /gemini-live/status
   - POST /gemini-live/token
   - POST /gpt-live/release

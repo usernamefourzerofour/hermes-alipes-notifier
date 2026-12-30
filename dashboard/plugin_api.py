@@ -124,9 +124,6 @@ they run:
                           functions and kept, with only the fields the apps read
     desktop_plugins       The host's Hermes Desktop plugins, listed and read
                           for Conduit for desktop to run
-    event_routes          Connector event rules: which incoming messages (an
-                          email, a Slack message) also reach the bot's Bot
-                          Chat, as a notice or a turn, and what matched
     dictation             Dictation words: the names, terms and corrections
                           speech to text and Conduit's calls expect, one list
                           per Hermes

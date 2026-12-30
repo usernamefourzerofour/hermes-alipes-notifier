@@ -503,48 +503,6 @@ def _mark_active_in(home: Path, chat: str) -> None:
             db.close()
 
 
-# A note asked for over HTTP waits less for a running turn: its caller tries
-# again later, and the wait holds a worker thread.
-BOT_CHAT_NOTE_WAIT_S = 10.0
-
-
-def bot_chat_note(home: Path, text: str, key: str, marks: dict) -> Optional[str]:
-    """A note in the profile's Bot Chat (wherever compaction moved it), no
-    turn: what another feature tells the person and the bot there (a
-    connector event). Always written into the history, never through the
-    owner's local note, which takes no key or marks: a retry of the same key
-    then lands once wherever the owner runs. The caller owns the text's
-    form (it isn't rewritten as a cron report's references are). Waits at
-    most BOT_CHAT_NOTE_WAIT_S for a running turn; errors come back short and
-    safe (the details stay in the log). None once written, else why not."""
-    try:
-        chat = _bot_chat(home)
-    except Exception as exc:  # noqa: BLE001 - a tip lookup that fails is a note not written, never a 500
-        logger.warning("Bot Chat note %s: no Bot Chat tip: %s", key, exc)
-        return "the Bot Chat is busy or its history can't be written now"
-    if not chat:
-        return "no Bot Chat yet"
-    error = write_note(home, chat, text, key, in_process=lambda _home: False, marks=marks,
-                       wait_s=BOT_CHAT_NOTE_WAIT_S)
-    if error is None:
-        return None
-    # The store's error stays in the log: the caller hears only that it can try again.
-    logger.warning("Bot Chat note %s not written: %s", key, error)
-    return "the Bot Chat is busy or its history can't be written now"
-
-
-def bot_chat_note_supported() -> bool:
-    """Whether this Hermes can take bot_chat_note: the keyed history write and
-    the profile's Bot Chat tip, which is all that path uses."""
-    from . import hermes_store
-
-    try:
-        tip = importlib.import_module("tools.bot_live_delivery")._bot_chat_tip
-    except Exception:  # noqa: BLE001 - a Hermes without it, or with it moved
-        return False
-    return callable(tip) and hermes_store.can("append_completion_note")
-
-
 def _run_id(job: dict) -> Any:
     return job.get("execution_id") or job.setdefault("_bot_chat_run_id", time.time_ns())
 
