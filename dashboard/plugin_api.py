@@ -82,13 +82,7 @@ they run:
     guest_watch_live      The sound of a guest's Live call on their Watch
     guest_live            Guests' Live calls: this host's OpenAI key, and the
                           bots an owner allows them on
-    workspace             Artifacts and workspace files
-    source_control        Source control: Git in a chat's folder, for the
-                          coding workspace's Changes view
-    terminals             Terminals: shells on the Hermes host in a chat's
-                          folder, for the coding workspace
-    workspace_preview     Pages from the host: a dev server on the Hermes
-                          host, for the coding workspace's Browser tabs
+    workspace             Where a file named in a chat is
     waiting               Hermes is waiting on you: every chat with an
                           approval or a question waiting, and the bot's
                           workstreams that wait on the user, for the Needs
@@ -129,8 +123,6 @@ they run:
                           per Hermes
     voice_messages        Voice messages handed over as one upload: written out
                           by Hermes' speech to text, then sent into their chat
-    project_pins          The project pinboard: notes, files and links pinned
-                          to a project's folder, for every chat working in it
 
 A module takes what it uses from another by module (``core.TokenError``), never
 by name, so a test that replaces ``plugin_api.core._calls_home`` replaces it

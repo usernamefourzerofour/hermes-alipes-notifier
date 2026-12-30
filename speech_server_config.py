@@ -22,7 +22,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from . import relay_urls, workspace_files
+from . import relay_urls, host_files
 
 DEFAULT_PATH = "/v1/realtime"
 NOT_CONFIGURED = "No speech server is set for this profile (voice.speech_server.url)."
@@ -138,7 +138,7 @@ def key_file_refused(path: str) -> bool:
     if any(norm == prefix or norm.startswith(prefix + os.sep) for prefix in ("/etc/hermes", "/proc")):
         return True
     try:
-        if workspace_files.default_sensitive(norm):
+        if host_files.default_sensitive(norm):
             return True
     except Exception:
         return True

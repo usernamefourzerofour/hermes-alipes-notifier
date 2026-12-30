@@ -561,7 +561,7 @@ def test_an_ssh_machine_that_doesnt_answer_falls_back_to_the_names_slash(tmp_pat
 
 def test_the_ssh_folder_check_ends_well_inside_the_resolve_requests_limit(tmp_path, monkeypatch):
     # notifier#1145 review: a hung machine falls back to the name's slash rather than the request's 504.
-    import workspace_files
+    import host_files
     client = _resolve_client(tmp_path, monkeypatch, [("s1", "assistant", "Made `/srv/app/skills/x/`.")])
     asked = []
 
@@ -572,5 +572,5 @@ def test_the_ssh_folder_check_ends_well_inside_the_resolve_requests_limit(tmp_pa
     monkeypatch.setattr(sys.modules["hermes_cli.web_routers.files"], "_fs_backend", lambda profile: Slow())
     body = client.get(f"{BASE}/workspace/resolve", params={"path": "skills/x/", "session_id": "s1"}).json()
     assert body["isDirectory"] is True
-    assert asked and asked[-1] == workspace_files.SSH_FOLDER_CHECK_TIMEOUT_S
-    assert workspace_files.SSH_FOLDER_CHECK_TIMEOUT_S + 5 <= workspace_files.SSH_STEP_TIMEOUT_S
+    assert asked and asked[-1] == host_files.SSH_FOLDER_CHECK_TIMEOUT_S
+    assert host_files.SSH_FOLDER_CHECK_TIMEOUT_S + 5 <= api.workspace.CHAT_FILES_TIMEOUT_S

@@ -1,12 +1,9 @@
-"""Files named in a chat, and workspace files."""
+"""Files named in a chat, and the folder a hosted install keeps its files in."""
 
 from __future__ import annotations
 
 import asyncio
-import base64
-import binascii
 import importlib.util
-import math
 import os
 import sqlite3
 import sys
@@ -15,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from fastapi import HTTPException, Query, Request, Response
+from fastapi import HTTPException, Query, Response
 
 from . import core
 
@@ -104,6 +101,8 @@ def _managed_boundary() -> Optional[str]:
 
 
 _boundary_unknown_logged = False
+# Whether the log says this Hermes has no Docker path mapping.
+_workspace_unmapped_logged = False
 
 
 def _note_degraded(unknown: bool) -> None:
@@ -114,30 +113,6 @@ def _note_degraded(unknown: bool) -> None:
         (module.note if unknown else module.clear)(module.WORKSPACE_FILES)
     except Exception:  # noqa: BLE001 — a plugin folder without degraded.py
         logger.debug("Conduit workspace files: couldn't note the Folder's state", exc_info=True)
-
-
-def _secret_path(path: str) -> bool:
-    """A file the Folder won't show (``.env``, keys, credentials): saved
-    without a copy, so its contents never sit under another name."""
-    try:
-        if _workspace_files().default_sensitive(path):
-            return True
-    except Exception:  # without the denylist, nothing is copied
-        return True
-    try:
-        from hermes_cli.web_routers.files import _is_sensitive_path
-    except Exception:
-        return False
-    try:
-        return bool(_is_sensitive_path(Path(path)))
-    except Exception:
-        return True
-
-
-# POST /artifacts/removed: Remove from Artifacts. {"remove": [ids]} takes
-# artifacts out of the profile's lists (GET /artifacts leaves them out, or
-# marks them with removed=show) and {"restore": [ids]} puts them back; an id is
-# a row's path, else its url. No file, saved copy or chat is touched.
 
 
 # GET /workspace/resolve: where a file a chat's reply names by its name or a
@@ -177,9 +152,10 @@ def resolve_file(name: str, session_ids: Optional[List[str]], profile: Optional[
 def _remote_is_folder(profile: Optional[str], path: str, name: str) -> bool:
     guess = name.strip().endswith(("/", "\\"))
     try:
-        workspace = _workspace(profile)
-        check = getattr(workspace, "is_folder", None)
-        return bool(check(path)) if check is not None else guess
+        from hermes_cli.web_routers.files import _fs_backend
+
+        machine = _fs_backend(profile)
+        return _host_files().ssh_is_folder(machine, path) if machine is not None else guess
     except Exception:  # the SSH machine didn't answer: the name's own slash says
         logger.debug("Conduit workspace resolve: couldn't ask the SSH machine about %s", path, exc_info=True)
         return guess
@@ -214,7 +190,7 @@ def _host_file_check(profile: Optional[str]) -> Callable[[str], bool]:
     files are on its SSH machine checks only the first, and the folder's
     join, else the newest path, is taken."""
     # Without the plugin's own denylist, refuse as the Folder's routes do.
-    sensitive_default = _workspace_files().default_sensitive
+    sensitive_default = _host_files().default_sensitive
     try:
         from hermes_cli.web_routers.files import _fs_backend, _fs_profile_home, _is_sensitive_path
         remote = _fs_backend(profile) is not None
@@ -323,251 +299,6 @@ async def get_workspace_resolve(response: Response, path: str, session_id: Optio
         raise core._unexpected("resolve", exc, feature="Workspace files")
     return {"ok": True, **result}
 
-# --- Workspace files -----------------------------------------------------------
-#
-# Conduit's Folder tab (workspace_files.py in the plugin's folder): one root at a
-# time (the chat's working folder or a project folder), listed with sizes and
-# dates, searched by name and inside files, its recent files, and new
-# folders and files, saves that refuse a file changed meanwhile, rename and
-# move, duplicate, delete and upload. Every path stays inside the root it
-# names, and files Hermes keeps from its own file routes stay out. An SSH
-# profile works through Hermes' SSH adapter, a Docker profile's container
-# paths through its host mount, as Hermes' /api/fs routes resolve them.
-
-WORKSPACE_LIMIT = 240
-WORKSPACE_WINDOW_S = 60.0
-WORKSPACE_TIMEOUT_S = 30.0
-WORKSPACE_MAX_BODY_BYTES = 36 * 1024 * 1024
-_workspace_limiter = core._MintLimiter(WORKSPACE_LIMIT, WORKSPACE_WINDOW_S,
-                                  message="Too many file requests; try again shortly")
-_workspace_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="conduit-workspace")
-# Searches walk whole trees: two at a time, a third is turned away.
-_workspace_walks = threading.BoundedSemaphore(2)
-_workspace_module: Any = None
-_workspace_module_lock = threading.Lock()
-_workspace_unmapped_logged = False
-
-
-def _workspace_files() -> Any:
-    """workspace_files.py in the plugin's folder, loaded once."""
-    global _workspace_module
-    with _workspace_module_lock:
-        if _workspace_module is None:
-            path = os.path.join(core._plugin_root(), "workspace_files.py")
-            spec = importlib.util.spec_from_file_location("conduit_push_dashboard_workspace_files", path)
-            if spec is None or spec.loader is None or not os.path.isfile(path):
-                raise core.TokenError(501, "This plugin install is missing workspace_files.py; update the plugin")
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            _workspace_module = module
-        return _workspace_module
-
-
-def _workspace(profile: Optional[str]) -> Any:
-    """The profile's workspace backend: its SSH machine, or this host."""
-    module = _workspace_files()
-    try:
-        from hermes_cli.web_routers.files import _fs_backend, _fs_profile_home, _is_sensitive_path
-    except Exception:
-        # Without Hermes' own routing an SSH profile would land on this host
-        # and its secret-file check would be lost: refuse instead.
-        raise core.TokenError(501, "This Hermes can't route workspace files; update Hermes")
-
-    def sensitive(path: str) -> bool:
-        return module.default_sensitive(path) or _is_sensitive_path(Path(path))
-
-    remote = _fs_backend(profile)
-    if remote is not None:
-        return module.SshWorkspace(remote, sensitive)
-    home = _fs_profile_home(profile)
-    try:
-        from hermes_cli.web_server_files import _agent_fs_path
-    except Exception:
-        # An older Hermes without Docker path mapping: paths are taken as
-        # this host's, which they are there.
-        global _workspace_unmapped_logged
-        if not _workspace_unmapped_logged:
-            _workspace_unmapped_logged = True
-            logger.warning("Conduit workspace files: Hermes has no _agent_fs_path; Docker paths aren't mapped")
-        _agent_fs_path = None
-
-    def resolve(raw: str) -> str:
-        return str(_agent_fs_path(raw, profile_home=home)) if _agent_fs_path is not None else raw
-
-    # A hosted or locked install keeps its files under one folder, as
-    # Hermes' own file routes do there; a personal install has none.
-    try:
-        boundary = _managed_boundary()
-    except _BoundaryUnknown:
-        raise core.TokenError(503, "Hermes couldn't read which folder its files are kept in; "
-                                   "check the host's files settings and try again")
-    return module.LocalWorkspace(resolve, sensitive, boundary=boundary)
-
-
-async def _workspace_call(profile: Optional[str], op: Callable[[Any], Dict[str, Any]], *, walks: bool = False,
-                          name: str = "request", limited: bool = False, changes: bool = False) -> Dict[str, Any]:
-    no_store = {"Cache-Control": "no-store"}
-    if not limited:
-        await core._scoped_acquire(_workspace_limiter, profile)
-    if walks and not _workspace_walks.acquire(blocking=False):
-        raise HTTPException(status_code=503, detail="Hermes is still searching; try again shortly", headers=no_store)
-    # A walk's slot is freed exactly once: by the walk when it ran (even
-    # after this request stopped waiting), else by this request.
-    state = {"started": False, "abandoned": False}
-    state_lock = threading.Lock()
-
-    def job() -> Dict[str, Any]:
-        with state_lock:
-            if state["abandoned"]:
-                return {}
-            state["started"] = True
-        try:
-            return op(_workspace(profile))
-        finally:
-            if walks:
-                _workspace_walks.release()
-
-    try:
-        try:
-            _workspace_files()  # loaded first, so its error type is known below
-        except BaseException:
-            # No walk ran to free its slot: two such failures would
-            # otherwise refuse every search until the dashboard restarts.
-            if walks:
-                _workspace_walks.release()
-            raise
-        try:
-            result = await asyncio.wait_for(core._run_scoped(profile, job, _workspace_executor),
-                                            timeout=WORKSPACE_TIMEOUT_S)
-        except BaseException:
-            with state_lock:
-                if not state["started"]:
-                    state["abandoned"] = True
-                    if walks:
-                        _workspace_walks.release()
-            raise
-    except HTTPException as exc:
-        exc.headers = {**(exc.headers or {}), **no_store}
-        raise
-    except core.TokenError as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc), headers=no_store)
-    except asyncio.TimeoutError:
-        # A change that started keeps running on its thread and may still
-        # land: the answer says so, and Conduit reads the folder again
-        # rather than repeating a change whose result it doesn't know
-        # (notifier issue 834).
-        if changes and state["started"]:
-            raise HTTPException(status_code=504, detail="That's taking too long and may still finish; "
-                                                        "check the folder before trying again", headers=no_store)
-        raise HTTPException(status_code=504, detail="That took too long; try again", headers=no_store)
-    except Exception as exc:
-        workspace_error = getattr(_workspace_module, "WorkspaceError", None)
-        if workspace_error is not None and isinstance(exc, workspace_error):
-            raise HTTPException(status_code=exc.status, detail=str(exc), headers=no_store)
-        raise core._unexpected(name, exc, feature="Workspace files")
-    return {"ok": True, **result}
-
-
-@router.get("/workspace/list")
-async def get_workspace_list(response: Response, root: str, path: Optional[str] = None,
-                             profile: Optional[str] = None) -> Dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    return await _workspace_call(profile, lambda ws: ws.list_dir(root, path or root), name="list")
-
-
-@router.get("/workspace/search")
-async def get_workspace_search(response: Response, root: str, q: str = "", contents: bool = True,
-                               profile: Optional[str] = None) -> Dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    return await _workspace_call(profile, lambda ws: ws.search(root, q, contents), walks=True, name="search")
-
-
-@router.get("/workspace/recent")
-async def get_workspace_recent(response: Response, root: str, profile: Optional[str] = None) -> Dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    return await _workspace_call(profile, lambda ws: ws.recent(root), walks=True, name="recent")
-
-
-def _workspace_text(body: Dict[str, Any], key: str) -> str:
-    value = body.get(key)
-    if not isinstance(value, str) or not value.strip():
-        raise HTTPException(status_code=400, detail=f"{key} is required", headers={"Cache-Control": "no-store"})
-    return value
-
-
-def _workspace_mtime(body: Dict[str, Any]) -> Optional[float]:
-    value = body.get("expected_mtime")
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise HTTPException(status_code=400, detail="expected_mtime must be a number",
-                            headers={"Cache-Control": "no-store"})
-    return float(value)
-
-
-@router.post("/workspace/{action}")
-async def post_workspace(action: str, request: Request, response: Response,
-                         profile: Optional[str] = None) -> Dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    no_store = {"Cache-Control": "no-store"}
-    if action not in {"mkdir", "new-file", "save", "move", "duplicate", "delete", "upload"}:
-        raise HTTPException(status_code=404, detail="Not found", headers=no_store)
-    # Counted before the body is read, so a flood of large bodies is turned
-    # away before any of it is buffered.
-    await core._scoped_acquire(_workspace_limiter, profile)
-    body = await core._read_json_body(request, WORKSPACE_MAX_BODY_BYTES)
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Request body must be an object", headers=no_store)
-    root = _workspace_text(body, "root")
-    overwrite = body.get("overwrite") is True
-    if action == "mkdir":
-        folder, name = _workspace_text(body, "path"), _workspace_text(body, "name")
-        op = lambda ws: ws.mkdir(root, folder, name)
-    elif action == "new-file":
-        folder, name = _workspace_text(body, "path"), _workspace_text(body, "name")
-        content = body.get("content") if isinstance(body.get("content"), str) else ""
-        op = lambda ws: ws.new_file(root, folder, name, content)
-    elif action == "save":
-        path, content = _workspace_text(body, "path"), body.get("content")
-        if not isinstance(content, str):
-            raise HTTPException(status_code=400, detail="content is required", headers=no_store)
-        expected = _workspace_mtime(body)
-        op = lambda ws: ws.save(root, path, content, expected)
-    elif action == "move":
-        path, folder, name = _workspace_text(body, "path"), _workspace_text(body, "to"), _workspace_text(body, "name")
-        op = lambda ws: ws.move(root, path, folder, name, overwrite)
-    elif action == "duplicate":
-        path = _workspace_text(body, "path")
-        # Paste: a copy in another folder (capability workspace-copy).
-        to = body.get("to")
-        if to is not None and not isinstance(to, str):
-            raise HTTPException(status_code=400, detail="to must be a folder's path", headers=no_store)
-        to = _workspace_text(body, "to") if to is not None else None
-        op = lambda ws: ws.duplicate(root, path, to)
-    elif action == "delete":
-        path = _workspace_text(body, "path")
-        op = lambda ws: ws.delete(root, path)
-    else:
-        folder, name = _workspace_text(body, "path"), _workspace_text(body, "name")
-        # An empty file is a file: "" decodes to no bytes and uploads as one (issue 1708).
-        encoded = body.get("data")
-        if not isinstance(encoded, str):
-            raise HTTPException(status_code=400, detail="data is required", headers=no_store)
-        try:
-            data = base64.b64decode(encoded, validate=True)
-        except (ValueError, binascii.Error):
-            raise HTTPException(status_code=400, detail="data must be base64", headers=no_store)
-        op = lambda ws: ws.upload(root, folder, name, data, overwrite)
-    return await _workspace_call(profile, op, name=action, limited=True, changes=True)
-
-
-# --- Delete from Host ----------------------------------------------------------
-#
-# POST /artifacts/files/check {"ids": [paths]} says what Delete from Host would
-# remove: each file's real path, size and version, or why it stays. POST
-# /artifacts/files/delete {"files": [{"id", "version"}]} deletes those, each only
-# while it is still the file the check saw, and answers for each one. The
-# Folder's backends do both, so a sandbox's paths, an SSH profile's machine, a
-# hosted install's folder and the files Conduit doesn't touch hold here too. A
-# link goes itself, never what it points to; a folder never does. The copy
-# Saved keeps stays: Remove from Saved clears that.
+def _host_files() -> Any:
+    """host_files.py in the plugin's folder."""
+    return core._plugin_package_module("host_files")

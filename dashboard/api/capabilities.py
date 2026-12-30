@@ -230,8 +230,6 @@ ROUTE_CAPABILITIES = (
     "room-images",
     "speech-server",
     "local-live-agent",
-    # /workspace/*: the Folder tab's listings, search, recent files and file actions.
-    "workspace-files",
     # GET /workspace/resolve: where a file a reply names by its name is, from
     # the chat's folder, its repository's top, the terminal's folder and its
     # own tool calls (hermes-conduit#1809).
@@ -244,22 +242,6 @@ ROUTE_CAPABILITIES = (
     # changed in memory and skills, with the file each change landed in
     # (review_changes.py, hermes-conduit-desktop#1757).
     "review-changes",
-    # POST /workspace/duplicate with "to": a copy pasted into another folder,
-    # keeping its name there when free (hermes-conduit#1438).
-    "workspace-copy",
-    # /project-pins: a project's pinboard, notes, files and links kept in
-    # <folder>/.conduit/pinned/ that every chat in the folder starts with
-    # (project_pins.py, FEATURE_MAP "Project pinboard").
-    "project-pins",
-    # /workspace/git/*: Git in a Folder root (status, diffs, history, branches,
-    # stage, commit, switch, pull, push), for the desktop's Changes view.
-    "workspace-git",
-    # /terminals and its socket: shells on the host in a Folder root, kept
-    # running while nothing shows them, for the desktop's terminal drawer.
-    "terminals",
-    # /workspace/preview/{port}/...: a page a dev server on this host serves,
-    # wrapped, for the desktop's Browser tabs; follows the terminals switch.
-    "workspace-preview",
     "local-live",
     # GET/PUT /rooms/choices and /rooms/defaults: an agent's choices in rooms
     # with other people's agents, enforced on this host (Linked Rooms).

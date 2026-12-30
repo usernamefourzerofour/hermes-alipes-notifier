@@ -59,9 +59,6 @@ MODULES = (
     "guest_watch_live",
     "guest_live",
     "workspace",
-    "source_control",
-    "terminals",
-    "workspace_preview",
     "waiting",
     "live_steps",
     "live_work",
@@ -79,7 +76,6 @@ MODULES = (
     "desktop_plugins",
     "dictation",
     "voice_messages",
-    "project_pins",
 )
 
 

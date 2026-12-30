@@ -18,7 +18,7 @@ from hermes_constants import get_hermes_home
 
 from . import (code_chats, explicit_progress, bot_chat_adopt, bot_chat_desktop, device_asks, call_tool, carried_display, carried_rows, call_watches, calls, chat_done_tool, chat_mute, chat_on_screen, clarify_loop, client, compacting_shown, compaction_skip, conduit_first, conduit_here, cron_bot_chat, cron_push_outcomes, cron_recovery_scope, cron_runs, goal_continuations,
                desktop_selected, dictation_vocabulary, forks, guest_admissions, guest_phone_tool, guest_reminders_tool, guest_rules, health_tool, helper_holds, helper_routes, hidden_silence, hook_gap, leaked_calls, link_ask_tool, link_asks, live_activity, live_steps,
-               location_tool, maps_tool, memory_scan, notifications_clear, notify_tool, phone_tool, present_tool, profile_copies, project_pins,                quiet_turns, reply_sources, reply_speed, resume_trace, review_notices,
+               location_tool, maps_tool, memory_scan, notifications_clear, notify_tool, phone_tool, present_tool, profile_copies,                quiet_turns, reply_sources, reply_speed, resume_trace, review_notices,
                room_asks, room_chats, room_cleanup, room_cutoff, room_free_busy, room_identity, room_invites,
                room_memory, room_planner, room_posts, room_pushes, room_rules, room_tool, standing_notes,
                push_place, room_wakeups, session_titles, settings_tool, show_tool, thread_turns, tool_dispatch, turn_surface, voice_archive,
@@ -2993,8 +2993,6 @@ def _pre_llm_call(**kwargs: Any) -> dict[str, str] | None:
         ("voice", lambda: _voice_persona_note(kwargs.get("conversation_history"))),
         # Subagents can't use the shared data (each tool refuses them).
         ("conduit_first", None if child else (lambda: standing_notes.unless_told(conduit_first.note(), told))),
-        # What the user pinned to the chat's project: the whole board once, then a line per change (project_pins).
-        ("project_pins", None if child else (lambda: _project_pins_note(session_id, kwargs.get("conversation_history")))),
         # A room's private chat is told which room it's about (room_chats).
         ("room_chat", None if child else (lambda: _room_chat_note(session_id))),
         # A room of only the owner's own Hermes runs as at home, which its turn is told (room_rules.OWN_FRAMING).
@@ -3053,39 +3051,6 @@ def _run_notes(steps: list[Any], started: float) -> list[str | None]:
         logger.warning("conduit_push: pre_llm_call took %.1f s, over %g s; skipped %s this turn",
                        _monotonic() - started, HOOK_BUDGET_S, ", ".join(skipped))
     return [notes.get(name) for name, _ in live]
-
-
-def _project_pins_note(session_id: str, history: Any) -> str | None:
-    """The chat's project pinboard, as project_pins.note tells it: the folder
-    is the chat's own (Hermes' session row), mapped to this host for a Docker
-    profile, and the board the nearest one above it."""
-    try:
-        home = get_hermes_home()
-        cwd = str(push_place._session_row(home, session_id).get("cwd") or "").strip()
-        if not cwd:
-            return None
-        seen = cwd
-        try:
-            from hermes_cli.web_server_files import _agent_fs_path
-
-            cwd = str(_agent_fs_path(cwd, profile_home=home))
-        except Exception:  # noqa: BLE001 — an older Hermes: the chat's paths are this host's
-            pass
-        folder = project_pins.find_board(cwd)
-        if not folder:
-            return None
-        # Read on this host, named as the chat sees it (a Docker profile's
-        # container path), so the paths it's told open in its terminal.
-        shown = None
-        if seen != cwd:
-            shown = os.path.normpath(os.path.join(seen, os.path.relpath(folder, os.path.realpath(cwd))))
-            # A board above what the container mounts isn't the chat's to open.
-            if os.path.realpath(str(_agent_fs_path(shown, profile_home=home))) != folder:
-                return None
-        return project_pins.note(folder, standing_notes.replayed(history), shown=shown)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: project pinboard note failed", exc_info=True)
-        return None
 
 
 def _watch_run_note(session_id: str, task_id: Any, turn_id: Any = None) -> str | None:

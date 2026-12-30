@@ -101,7 +101,7 @@ def may_read(path: str) -> bool:
     chat is sent. Asks nothing of a profile's SSH machine: the recording is
     read here."""
     real = os.path.realpath(path)
-    checks = [workspace._workspace_files().default_sensitive]
+    checks = [workspace._host_files().default_sensitive]
     try:
         from hermes_cli.web_routers.files import _is_sensitive_path
         checks.append(lambda name: _is_sensitive_path(Path(name)))

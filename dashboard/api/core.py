@@ -565,8 +565,8 @@ def _package_build() -> tuple:
 
 
 # The package is the process's, while these modules are loaded again when Hermes
-# mounts the plugin anew. Its modules hold live state (open terminals, the feed
-# listener, gateway links), so they aren't loaded again under a running process.
+# mounts the plugin anew. Its modules hold live state (a call,
+# gateway links), so they aren't loaded again under a running process.
 # After an update mounted in place (Hermes' go-live, with no restart), a package
 # from other files means older code still answers some routes: Pulse kept its old
 # date rules under the new version (notifier#1642). Then the version this process
@@ -871,7 +871,6 @@ def _job_profile_home_guess(name: str) -> Path:
 # --- The plugin's name --------------------------------------------------------
 
 PLUGIN_NAME = "conduit_push"
-
 
 
 # --- The gateway's session authority (hermes-conduit#1618) --------------------

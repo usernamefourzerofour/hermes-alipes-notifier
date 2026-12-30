@@ -28,7 +28,7 @@ watch_paths:
   - hermes_cli/kanban_db*.py
   # push_place.py names a chat's project on its push (hermes_cli.projects_db.connect_closing, project_for_path).
   - hermes_cli/projects_db*.py
-  # workspace_files.SshWorkspace drives an SSH profile's Folder tab through this adapter (normalize, _execute).
+  # host_files.ssh_is_folder asks an SSH profile's machine through this adapter (normalize, _execute).
   - hermes_cli/ssh_workspace_fs.py
   # carried_rows.py wraps commit_compaction, loaded by name (persistence/ above covers what the store does with it),
   # and compacting_shown.py _announce_compression_start.
@@ -567,10 +567,10 @@ notes:
     one of those places stops working (the speech server says its key file can't be used), never a key
     sent from a refused file.
   workspace files: >-
-    Conduit's Folder tab (feature map: "Workspace files"). /workspace/* reads a
-    profile's SSH workspace through hermes_cli.web_routers.files._fs_backend (and the adapter's
+    Where a file a reply names is (GET /workspace/resolve). It asks a
+    profile's SSH machine through hermes_cli.web_routers.files._fs_backend (and the adapter's
     normalize, _normalize before Hermes made it public, and _execute), maps a Docker profile's container paths with
-    hermes_cli.web_server_files._agent_fs_path, keeps a locked or hosted install's roots inside
+    hermes_cli.web_server_files._agent_fs_path, keeps a locked or hosted install's files inside
     the folder _managed_files_policy names (falling back to a loaded hermes_cli.web_server's
     _managed_files_policy, and failing closed when HERMES_DASHBOARD_FILES_ROOT is set without
     either), and keeps out what _is_sensitive_path keeps out of
@@ -1599,8 +1599,6 @@ routes:
   - GET /profiles/avatars
   - GET /profiles/plugin
   - POST /profiles/plugin
-  - GET /project-pins
-  - POST /project-pins/{action}
   - GET /qwen-live/status
   - POST /qwen-live/token
   - GET /review-changes
@@ -1672,13 +1670,6 @@ routes:
   - WS /speech-server/socket
   - GET /speech-server/status
   - POST /speech-server/test
-  - DELETE /terminals
-  - GET /terminals
-  - POST /terminals
-  - POST /terminals/rename
-  - GET /terminals/settings
-  - POST /terminals/settings
-  - WS /terminals/socket
   - POST /turn-surface
   - POST /turn-surface/discard
   - GET /voice-context
@@ -1704,14 +1695,4 @@ routes:
   - POST /watch-tools/revoke
   - POST /web-search
   - GET /web-search/status
-  - GET /workspace/git/branches
-  - GET /workspace/git/diff
-  - GET /workspace/git/log
-  - GET /workspace/git/status
-  - POST /workspace/git/{action}
-  - GET /workspace/list
-  - ANY /workspace/preview/{port}/{path:path}
-  - GET /workspace/recent
   - GET /workspace/resolve
-  - GET /workspace/search
-  - POST /workspace/{action}
