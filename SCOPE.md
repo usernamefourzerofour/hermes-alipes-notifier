@@ -22,6 +22,7 @@ yet**, except that workstreams are already switched off.
 | 17 | Cards and boards | Interactive cards, checklists and diff cards |
 | 18a | Pet lines | The bot speaking through its pet |
 | 18b | Predictions | Suggested replies and drafts |
+| 18c | Reactions | The bot seeing and sending emoji reactions (Hermes still stores the user's own) |
 
 ## Keep
 
@@ -32,7 +33,6 @@ yet**, except that workstreams are already switched off.
 | 14 | Hermes calls you | Calls from the bot, for now |
 | 15 | Location and maps | Where the user is, places and routes |
 | 16 | Phone data | Calendar, reminders, contacts, alarms and Shortcuts |
-| 18c | Reactions | Emoji reactions both ways |
 | 19 | Apple Health | Health data for the bot |
 | 20 | Notifications | Replies, approvals, encryption and Lock Screen progress |
 | 21 | Cron | Notifications and reports from scheduled jobs |
