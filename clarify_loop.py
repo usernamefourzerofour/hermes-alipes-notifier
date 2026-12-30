@@ -501,7 +501,7 @@ def _first_answer_wins(
         raise outcome["original_error"]
     while "original" not in outcome and "original_error" not in outcome:
         # Answers given away from the device still count: a call's, or the
-        # user's written answer the Bot Chat passed on to a workstream
+        # user's written answer from outside the chat
         # (calls_store.answer_in_writing).
         call_answers = calls.taken_answers(request_id)
         if call_answers is not None:
@@ -725,8 +725,8 @@ class _UserWrites:
 
 
 def _hidden_send(envelope: Any) -> bool:
-    """A queued prompt the user didn't write: a plugin's hidden send (a
-    workstream's wake, Pulse) carries its ``display_kind`` "hidden" on its
+    """A queued prompt the user didn't write: a plugin's hidden send
+    carries its ``display_kind`` "hidden" on its
     envelope as ``_queued_display_kind`` once Hermes has staged its row."""
     return isinstance(envelope, dict) and envelope.get("_queued_display_kind") == "hidden"
 

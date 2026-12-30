@@ -244,7 +244,7 @@ ROUTE_CAPABILITIES = (
     "room-own-peers",
     # ?conduit_profile= on the routes that need the dashboard process (Local
     # Live, the speech server and Grok Live sockets, Watch grants, chat
-    # takeover, Desktop views, predictions): any profile's, on a Hermes that
+    # takeover, Desktop views): any profile's, on a Hermes that
     # hosts other profiles' plugins apart (hermes-conduit#1336).
     "dashboard-profiles",
     # GET/PUT /rooms/pushes: whether only the lead's replies in a room push.

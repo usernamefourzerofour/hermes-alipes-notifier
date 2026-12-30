@@ -1,14 +1,14 @@
 # What this fork keeps
 
 Alipes needs a smaller plugin than the original. This is what stays and what
-goes, decided on 2026-12-30. **Nothing on the "Remove" list has been taken out
-yet**, except that workstreams are already switched off.
+goes, decided on 2026-12-30. **Everything on the "Remove" list has been taken
+out** on this branch, `lean`, one feature per commit.
 
 ## Remove
 
 | # | Feature | What it is |
 |---|---------|------------|
-| 1 | Workstreams | Parallel work sessions per bot (already off) |
+| 1 | Workstreams | Parallel work sessions per bot |
 | 2 | Pulse | The bot suggesting things on its own |
 | 3 | Guests | Family and friends chatting with your bots |
 | 4 | Studio | Video editing |
@@ -38,12 +38,17 @@ yet**, except that workstreams are already switched off.
 | 21 | Cron | Notifications and reports from scheduled jobs |
 | 22 | Core | Pairing, chat sync, settings and updates |
 
-## Check before removing
+## Checked while removing
 
-- Approvals and question forms must keep working without cards (17).
-- Watch calls (12) use code from live voice (13) and calls (14).
-- Phone data (16) shares code with photo search (8).
-- Group chats between the user's own bots must survive removing 9.
+- Approvals and question forms work without cards (17). The card format stays for
+  the cards a recorded voice call keeps (`card_schema.py`).
+- Watch calls (12) use code from live voice (13) and calls (14), which stay.
+- Phone data (16) shared code with photo search (8); an older store still opens.
+- Group chats between the user's own bots stay without 9. A room that still has
+  someone else's agent in it keeps one fixed set of rules: no tools, nothing
+  personal (`room_rules.py`).
+- Files earlier versions kept on a host stay where they are; nothing here deletes
+  them, except photo descriptions, which go with the phone's next sync or a wipe.
 
 ## Fixes from the original
 

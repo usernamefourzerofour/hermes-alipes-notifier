@@ -60,7 +60,7 @@ ROOMS_PER_QUERY = 100
 READ_TIMEOUT = 5.0
 RETRY_AFTER_S = 30.0
 SWEEP_AFTER_S = 60.0
-# As Conduit's other routes word a store that can't be read (artifacts).
+# As Conduit's other routes word a store that can't be read.
 STORE_BUSY = "Hermes' session store is busy; try again shortly."
 
 _lock = threading.Lock()

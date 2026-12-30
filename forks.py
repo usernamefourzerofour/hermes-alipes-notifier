@@ -2,12 +2,12 @@
 
 Hermes answers some questions from a fork of a live chat
 (``agent.background_review.build_cache_parity_fork``): the self-improvement
-review after a turn, ``/btw`` (Conduit's step summaries ask one), and
-Conduit's predictions (dashboard/api/chats.py). The fork takes its chat's
+review after a turn, ``/btw`` (Conduit's step
+summaries ask one, dashboard/api/chats.py). The fork takes its chat's
 session id, so the prompt cache stays warm, and a Hermes without its fix of
 2026-09-10 ("isolate detached forks from lifecycle hooks"; Hermes 0.21 among
 them) runs plugin hooks for the fork's turn as for the chat's own: its
-answer went out as the chat's reply push (a prediction's raw JSON), its
+answer went out as the chat's reply push, its
 start and end moved the chat's Lock Screen, and it took the notes kept for
 the chat's next turn. The plugin wraps the fork builder so each fork's run
 is marked, and the hooks take a marked run for a subagent's. A newer Hermes
@@ -16,9 +16,9 @@ refuse a fork, as they refuse a subagent.
 
 Both of Hermes' callers take the builder off the module when they fork
 (``agent/side_question.py`` imports it inside ``_answer_via_fork``, and the
-review calls its own module's global), and so does the predict route, so
-each gets the wrapper. Neither a /btw nor a prediction can ask for an
-approval or a question: both empty the thread's tool whitelist, so Hermes
+review calls its own module's global), so
+each gets the wrapper. A /btw can't ask for an
+approval or a question: it empties the thread's tool whitelist, so Hermes
 denies every tool call before it runs. The review's approvals are denied by
 Hermes (``_bg_review_auto_deny``).
 """

@@ -39,7 +39,7 @@ def settled(paths: Iterable[Path]) -> Optional[tuple]:
 def build() -> str:
     """The plugin's code as installed on disk now. Every process hosting
     chats loads it once, so after an install the ones started before it run
-    the old code until restarted (Pulse's leader and calls both say so)."""
+    the old code until restarted (calls says so)."""
     digest = hashlib.sha256()
     for path in sorted(Path(__file__).parent.glob("*.py")):
         try:

@@ -34,7 +34,7 @@ A note reads like a `CHANGELOG.md` entry without its heading:
   0.263.0); Fixes and Security alone make a patch (0.262.0 to 0.262.1).
   Notes that reach main together go out as one version.
 
-A change nobody running the plugin would notice (tests, CI, docs, the relay
-or the mailbox, a refactor that changes no behavior) needs no note; it goes
+A change nobody running the plugin would notice (tests, CI, docs, the relay,
+a refactor that changes no behavior) needs no note; it goes
 out with the next version. `python3 scripts/release_notes.py check --base
 origin/main` runs CI's check locally.

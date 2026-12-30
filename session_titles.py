@@ -30,7 +30,7 @@ _names: dict[str, tuple[float, str]] = {}
 # bot's chat carries it and can't be renamed. A push from one is titled with
 # the bot's name instead, so it says which bot replied (#650).
 BOT_CHAT_TITLE = "Bot Chat"
-# Hermes keeps workstreams of one name apart by a code after it ("Login bug ·
+# Chats of one name an earlier version made are kept apart by a code after it ("Login bug ·
 # 6e69f0b9322f"), which says nothing in a notification.
 _WORK_CODE = re.compile(r" · [0-9a-f]{12}$")
 # Hermes caps a profile's display name at 64 characters.

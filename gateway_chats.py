@@ -13,8 +13,8 @@ gateway, as before.
 
 ``session_api()`` is Hermes' session API in the TUI gateway's shapes over the
 authority (``dispatch(frame, transport)`` and ``_sessions.get``): what the
-plugin's own chats use (Watch jobs, a Watch call's Local Live chat, Pulse's
-turns), so their code stays one. Each transport gets a connection of its own,
+plugin's own chats use (Watch jobs, a Watch call's Local Live chat, a voice
+call's hidden turn), so their code stays one. Each transport gets a connection of its own,
 as a socket does, acting for the host's owner; the chat's events reach the
 transport's ``write`` in the TUI gateway's shapes.
 
@@ -59,7 +59,7 @@ def own_title(title: str, request_id: Any = None) -> str:
     """The title a plugin create asks the authority for. Its titled create is
     resolve-or-create (Hermes' session_controls._create): a title another chat
     holds, or that chat's latest "<title> #N", opens that chat instead of
-    making one, so a workstream, Watch job or Watch call titled like an
+    making one, so a Watch job or Watch call titled like an
     earlier one went into it (issue 2521). Every create the plugin sends
     means a new chat, so its title ends in its request's tag (the end of its
     request id), which no other chat holds; an exact retry (the same request id) asks for the same title
@@ -571,7 +571,7 @@ class _AuthorityLink:
         chat before the plugin sends into it again. Hermes holds every later
         message behind one until someone discards it (Desktop's Discard, Conduit's
         card), and settles only automation's by itself; the plugin's chats (Watch
-        jobs, a Watch call's Local Live chat, Pulse) have nobody on a screen to ask,
+        jobs, a Watch call's Local Live chat) have nobody on a screen to ask,
         and their next turn supersedes the lost one. Never resent. A person's lost
         turn (not the plugin's submission id) stays for them to decide in Conduit.
         A chat this link hasn't read is read first."""
@@ -832,8 +832,8 @@ class _AuthorityLink:
 class _AuthorityChats:
     """Hermes' session API in the TUI gateway's shapes (``dispatch(frame,
     transport)`` and ``_sessions.get``), over the gateway's session authority:
-    what the plugin's own chats (Watch jobs, a Watch call's Local Live chat,
-    Pulse's turns) use. The calls block; run them off the gateway's loop."""
+    what the plugin's own chats (Watch jobs, a Watch call's Local Live chat)
+    use. The calls block; run them off the gateway's loop."""
 
     # What work_broker tells this API from the TUI gateway's module by.
     serves_authority = True

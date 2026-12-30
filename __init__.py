@@ -129,7 +129,7 @@ def register(ctx: Any) -> None:
     compaction_skip.install()
     # A slow session.resume says in the log where its time went (resume_trace).
     resume_trace.install()
-    # A hidden turn (a bot's work update, a predictive nudge) answered with
+    # A hidden turn (Conduit's nudge, a voice call's) answered with
     # only [SILENT] stays silent on Hermes' gateway, rather than becoming its
     # "needed a reply" warning (hidden_silence).
     hidden_silence.install()
@@ -164,8 +164,8 @@ def register(ctx: Any) -> None:
     # queues a copy after every turn, even with one already waiting
     # (goal_continuations).
     goal_continuations.install()
-    # A fork of a chat (the self-improvement review, /btw, Conduit's
-    # predictions) shares the chat's session id: its turn is never the
+    # A fork of a chat (the self-improvement review, /btw)
+    # shares the chat's session id: its turn is never the
     # chat's (forks).
     forks.install()
     # A Bot Chat the gateway carried over as a terminal chat opens as a
@@ -1337,8 +1337,7 @@ def _turn_source(platform: Any, session_id: str = "") -> str | None:
     client (None), a turn Conduit reported sending on the gateway's
     authority is Conduit's, and a chat open on Conduit and another client counts
     as Conduit's while a Conduit has it on screen, since that Conduit is
-    where the user is (Eric, 2026-11-09: Desktop open beside the phone kept
-    the board rule and cards from the phone)."""
+    where the user is (Eric, 2026-11-09)."""
     if turn_surface.woken(session_id):
         return None
     transport = reply_sources.current_transport()
@@ -1512,7 +1511,7 @@ def _on_session_finalize(**kwargs: Any) -> None:
 
 def _pre_approval_request(**kwargs: Any) -> None:
     # A fork's approval isn't the chat's to ask: Hermes denies it for the
-    # review, and the predict route refuses every tool.
+    # review.
     if kwargs.get("surface") == "smart" or forks.inside():
         return
     _owner_approval(kwargs)

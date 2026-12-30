@@ -1,4 +1,4 @@
-"""The end-to-end sealing the phone, location, health and inbox stores share.
+"""The end-to-end sealing the phone, location and health stores share.
 
 Each of those features agrees its own key with this profile per device
 (X25519), derives the keys it needs with HKDF-SHA256 and seals bodies with

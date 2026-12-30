@@ -55,8 +55,8 @@ logger = logging.getLogger("hermes.plugins.conduit_push")
 
 
 def _build_stamp() -> str:
-    """The plugin's code as installed on disk now (stamps.build), as Pulse
-    stamps it: after an install, a process started before it runs the old
+    """The plugin's code as installed on disk now (stamps.build):
+    after an install, a process started before it runs the old
     calls code until restarted."""
     return stamps.build()
 
@@ -68,8 +68,8 @@ _said_stale_build = False
 def _say_stale_build() -> None:
     """Once per process copy, when a newer build is installed over this one:
     this copy keeps running the old calls code until the process is restarted
-    (a call it delivers rings no computer the way the new build would), as
-    Pulse says of itself (pulse.tick). Without this the old copy loses such
+    (a call it delivers rings no computer the way the new build would).
+    Without this the old copy loses such
     calls silently, in a process nobody restarted for the install."""
     global _said_stale_build
     if _said_stale_build or _build_stamp() == _BUILD:

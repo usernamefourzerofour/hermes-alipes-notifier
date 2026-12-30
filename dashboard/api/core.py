@@ -252,7 +252,7 @@ def _profile_scope(profile: Optional[str]):
 # host. The host carries plain HTTP only (a WebSocket gets HTTP 501) and none
 # of this process's state: Local Live's key and calls, and the chats and jobs
 # Watch calls use, the chats this process's gateway runs (takeover, Desktop
-# views, predictions). A workaround until Hermes carries them: Conduit names the
+# views). A workaround until Hermes carries them: Conduit names the
 # profile as ?conduit_profile= on the routes that need this process, Hermes
 # leaves the request here, and the route scopes itself to that profile, as it
 # does for ?profile=, after the same consent check. Conduit sends it only to a
@@ -566,8 +566,8 @@ def _package_build() -> tuple:
 # mounts the plugin anew. Its modules hold live state (a call,
 # gateway links), so they aren't loaded again under a running process.
 # After an update mounted in place (Hermes' go-live, with no restart), a package
-# from other files means older code still answers some routes: Pulse kept its old
-# date rules under the new version (notifier#1642). Then the version this process
+# from other files means older code still answers some routes
+# under the new version (notifier#1642). Then the version this process
 # runs is that package's (capabilities.LOADED_VERSION), so Conduit asks for the
 # restart. A package with no mark was made by a plugin from before the mark.
 _PACKAGE_BUILD = _package_build()

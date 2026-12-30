@@ -2,7 +2,7 @@
 
 Conduit counts a chat unread when Hermes' listing reports more messages than
 it had when the user last had the chat open. That count takes every stored
-row, rows no chat draws included: a workstream's wake and the bare silence
+row, rows no chat draws included: a hidden turn's ask and the bare silence
 marker answering it, a background turn's tool calls and tool results, a
 compaction's summary. So any background turn in a Bot Chat lit the unread
 dot with nothing new to read (hermes-conduit#3594). ``last_visible`` says

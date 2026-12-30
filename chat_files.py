@@ -280,8 +280,7 @@ def resolve_name(conn: sqlite3.Connection, session_ids: Iterable[str], name: str
     paths against); else the newest absolute path ending in it (or, for a
     folder, holding it: desktop issue 686) that the chat's own messages
     (tool calls, tool results, replies) carry. Hidden sessions in the lineage (a room
-    the chat was branched from) are left out, as the Artifacts list leaves
-    them out, except the ids asked for and the Bot Chat's. ``exists`` checks
+    the chat was branched from) are left out, except the ids asked for and the Bot Chat's. ``exists`` checks
     a candidate on the host (and refuses one it won't show); without it (a
     profile whose files are on another machine) the folder's join, else the
     newest candidate, is taken unchecked. ``{"path": None}`` when nothing

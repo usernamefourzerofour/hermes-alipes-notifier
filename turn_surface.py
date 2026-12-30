@@ -91,7 +91,7 @@ SURFACES = {
     "watch": "the user's Apple Watch",
     "carplay": "CarPlay in the user's car",
     "siri": "Siri or a Shortcut",
-    # A widget's button (the Pulse widget's Do it, hermes-conduit#888): the
+    # A widget's button (hermes-conduit#888): the
     # user tapped it on the Home Screen and Conduit wrote the words.
     "widget": "a button the user tapped on a Conduit widget, in words Conduit wrote",
 }
@@ -434,7 +434,7 @@ def start_turn(session_id: Any, user_message: Any = None, clock: Callable[[], fl
         return
     with _turn_entries_lock:
         _woken.pop(session_id, None)
-        # A turn that never reaches note() (Pulse's) mustn't keep the last
+        # A turn that never reaches note() mustn't keep the last
         # turn's mark that Conduit sent it.
         _authority_turns.pop(session_id, None)
         key = user_message.strip() if isinstance(user_message, str) else None

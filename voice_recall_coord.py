@@ -204,7 +204,7 @@ def install() -> bool:
     """Wrap Hermes' MemoryManager._prefetch_provider once per process.
 
     Wrapping the per-provider call (instead of prefetch_all) keeps the room
-    memory guard outermost: a room/Pulse recall it suppresses never reaches
+    memory guard outermost: a room's recall it suppresses never reaches
     this hook, and the two plugin modules never stack on the same attribute.
     """
     global _guarded_class

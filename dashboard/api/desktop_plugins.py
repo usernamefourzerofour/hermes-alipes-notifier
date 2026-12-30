@@ -10,8 +10,7 @@ where neither has run, the half is read from the package where it lies
 (``<home>/plugins/<name>/plugin.js`` or ``.../desktop/plugin.js``, the default
 home first, as Hermes' own copy picks it).
 
-The plugin's own half (boards drawn in Hermes Desktop) is left out: Conduit
-draws those itself.
+A half of this plugin's own, which earlier versions had, is left out.
 """
 
 from __future__ import annotations

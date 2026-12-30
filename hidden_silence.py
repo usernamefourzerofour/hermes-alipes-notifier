@@ -2,7 +2,7 @@
 
 Conduit's own turns into a chat are hidden (``prompt.submit`` with
 ``display_kind: "hidden"``): an earlier version's work update or Pulse's
-turns, and the predictive nudge the phone and the desktop send. The work
+turns, and the nudge the phone and the desktop send. The work
 update and the nudge tell the model to answer exactly ``[SILENT]`` when the
 user has nothing to hear, and no user bubble shows a hidden turn's ask, so a
 silent answer leaves nothing in the chat.

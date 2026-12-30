@@ -25,7 +25,7 @@ they run:
     voice_calls           Voice transcripts and call end: a live call's turns
                           saved into its chat
     chats                 Chat takeover, where in Conduit a message was sent,
-                          and predictions
+                          and side questions
     history               Chat history pages without the rows Conduit already
                           has
     session_usage         Chat usage: one chat's tokens and cost
@@ -76,8 +76,7 @@ they run:
     rooms                 Room files, room pictures and the room planner
     workspace             Where a file named in a chat is
     waiting               Hermes is waiting on you: every chat with an
-                          approval or a question waiting, and the bot's
-                          workstreams that wait on the user, for the Needs
+                          approval or a question waiting, for the Needs
                           you list
     live_steps            Live steps: what each running chat is doing now,
                           for the bots lists

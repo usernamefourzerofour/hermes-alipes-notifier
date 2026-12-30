@@ -4,11 +4,8 @@ that tell the user about a finished turn themselves.
 Conduit for desktop shows the computer's own notification when a chat's turn
 ends, from the gateway's ``message.complete``: the relay's pushes reach phones
 only. The plugin decides in ``post_llm_call`` that some replies send no push
-(a reply that is only ``[SILENT]``, a bot workstream's turn, a Bot Chat's
-answer to an update that only says a workstream waits on the user or that
-is only another bot's (its ask, its note, work done for its ask), a room
-lead's routing pick, a script's or Kanban worker's turn, a quiet cron run or
-Pulse probe...). Most of those rules rest on what only the turn's own process
+(a reply that is only ``[SILENT]``, a room lead's routing pick, a script's or
+Kanban worker's turn, a quiet cron run...). Most of those rules rest on what only the turn's own process
 knows, so the desktop can't work them out from the event. The hook writes
 each reply's decision here, and the desktop asks
 ``GET /notifications/quiet-turns`` before it notifies, so a turn the phone

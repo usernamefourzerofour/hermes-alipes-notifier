@@ -41,8 +41,8 @@ in its next exchange.
 
 Every body is sealed end to end, on top of whatever TLS the dashboard has.
 Each device agrees its own key with this profile (``/phone/key``, X25519),
-then HKDF-SHA256 and ChaCha20-Poly1305 (sealing.py, shared with health,
-location and the inbox), with this
+then HKDF-SHA256 and ChaCha20-Poly1305 (sealing.py, shared with health and
+location), with this
 feature's own labels: one key for ingest and one per direction for the
 exchange. Wiping this feature never touches health or location.
 

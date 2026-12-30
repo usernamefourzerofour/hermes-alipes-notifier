@@ -1,7 +1,7 @@
 # Contributing to hermes-conduit-notifier
 
-This repo is the Conduit plugin for Hermes (`conduit_push`), the push relay
-(`relay/`) and the rooms mailbox (`mailbox/`). The iPhone app is
+This repo is a smaller fork of the Conduit plugin for Hermes (`conduit_push`,
+[SCOPE.md](SCOPE.md) says what stays) and the push relay (`relay/`). The iPhone app is
 [hermes-conduit](https://github.com/kaishi00/hermes-conduit).
 
 ## Connected features
@@ -83,15 +83,6 @@ them: the routes and the code behind them are in the modules
   `api.watch_jobs.WATCH_JOB_TOOLS`, `monkeypatch.setattr(api.core, "_calls_home", ...)`,
   a probe's `hasattr(module.watch_audio, "_WatchAudioBridge")`.
 
-A branch that still has the single file runs `git fetch origin`, merges main
-from just before the split (f68d017), and takes the script from the split
-itself, since f68d017 doesn't have it:
-`git checkout 824948f -- scripts/split_plugin_api.py`. Then it runs
-`python3 scripts/split_plugin_api.py write`, commits, merges the split
-(824948f), where only its own changes conflict, and then merges main.
-Merging main straight after the write would show main's later changes to
-the modules as conflicts too.
-
 ## Plugin version
 
 A PR never bumps the plugin version, whoever writes it, person or agent: it
@@ -105,7 +96,7 @@ on main (`scripts/release_notes.py`): a New and improved line makes a minor,
 Fixes and Security alone a patch. It writes the number to `plugin.yaml` and
 the manifest and the notes as that version's entry on top of `CHANGELOG.md`
 (Conduit shows it as the update notice), then removes the notes. Tests, CI,
-docs, the relay, the mailbox and a refactor that changes no behavior need no
+docs, the relay and a refactor that changes no behavior need no
 note: they go out with the next version.
 
 So a PR doesn't know its version until it merges. A hermes-conduit or
@@ -115,17 +106,13 @@ merges second.
 
 ## Tests
 
-CI (`.github/workflows/tests.yml`) runs all three suites on every PR and every
-push to main, the plugin's in parallel. The Pulse persona suite
-(`tests/test_pulse_personas.py`, about 8 minutes of simulations) runs in a job
-of its own, on a change to a `pulse*.py`, a Pulse test, `tests/conftest.py`,
-the test requirements or the workflow, and daily (Eric, 2026-11-02). To run
+CI (`.github/workflows/tests.yml`) runs both suites on every PR and every
+push to main, the plugin's in parallel. To run
 them locally:
 
     pip install -r tests/requirements.txt
     python -m pytest --rootdir=tests tests -n auto --dist worksteal
     (cd relay && npm test)
-    (cd mailbox && npm test)
 
 ## Upstream contract
 
@@ -148,11 +135,6 @@ hold the update, a README example included.
   upstream fixes it, then fails so the workaround gets another look.
 - Tests check where a request landed (which profile's settings it used), not
   only that it was answered.
-- `upstream/acceptance_coordination.py` is not a test: it runs the
-  coordination cases (a Bot Chat keeping its workstreams in step) against a
-  host's real models, in a throwaway Hermes home, and writes what happened
-  for a person to read. Run it on a test host after changing the watch, the
-  board or the coordination rules; its docstring has the command.
 
 To run them locally (Linux or macOS, about a minute):
 

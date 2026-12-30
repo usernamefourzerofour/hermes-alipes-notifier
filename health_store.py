@@ -22,7 +22,7 @@ has, so a host reached over plain http on a LAN still never carries health
 data in the clear. Each device agrees a key with this profile by X25519
 (``/health/key``): only public keys cross the wire, so someone who watched
 that exchange still can't open later bodies. HKDF-SHA256 and
-ChaCha20-Poly1305 (sealing.py, shared with phone, location and the inbox);
+ChaCha20-Poly1305 (sealing.py, shared with phone and location);
 the associated data binds a body to its key
 and batch.
 

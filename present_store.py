@@ -61,7 +61,7 @@ MAX_MAPS_TO_CHARS = 200
 # How many capability names a device's exchange keeps. Each Conduit feature
 # that changes what the host sends adds one, so the bound leaves room for
 # years of them: iOS build 284 sent 19 and 16 dropped the last three
-# (placed-boards, Pulse looks), issue 1147. Names past it are dropped, so keep
+# (issue 1147). Names past it are dropped, so keep
 # it well above the longest list Conduit sends (tests/test_present.py).
 MAX_FEATURES = 64
 

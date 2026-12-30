@@ -703,7 +703,7 @@ class CallStore:
         Conduit's "Needs you" list: each wait's kind, the ids its chat goes
         by, the chat's title, a line saying what it waits on and when it
         began. A wait older than ``max_age`` for its kind (Hermes gives up
-        on it then) is left out, a workstream's chat's included. Never
+        on it then) is left out. Never
         answers anything."""
         if not self.path.exists():
             return []
@@ -832,8 +832,7 @@ class CallStore:
             return self._answer_approval(state, item, picked, None)
 
     def answer_in_writing(self, session_id: Any, words: Any, *, asked_before: float | None = None) -> bool:
-        """The user's written answer, from outside the chat (the Bot Chat
-        passing it on, a workstream's card in Conduit), to the question batch
+        """The user's written answer, from outside the chat, to the question batch
         Hermes waits on in ``session_id``: every question still open takes
         the words as written, as a reply typed on the card would, whether
         or not a call follows the wait. True when the batch is answered now,

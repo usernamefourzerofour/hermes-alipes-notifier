@@ -1,4 +1,4 @@
-"""Chat takeover, where in Conduit a message was sent, predictions and side
+"""Chat takeover, where in Conduit a message was sent, and side
 questions."""
 
 from __future__ import annotations
@@ -384,7 +384,7 @@ def _side_question_chat(session_id: str) -> Tuple[Any, Any, List[Dict[str, Any]]
     try:
         authority = core._authority_agent(session_id)
     except RuntimeError as exc:
-        # As for a prediction: a lookup that failed isn't a let-go agent.
+        # A lookup that failed isn't a let-go agent.
         if type(exc).__name__ != "AgentLookupError":
             raise
         raise core.TokenError(502, str(exc))
@@ -416,7 +416,7 @@ def _answer_side_question(question: str, scope: Any, agent: Any, history: List[D
 
 
 def start_side_question(session_id: str, question: str) -> "concurrent.futures.Future":
-    """The answer, on a thread of its own, like a prediction's: its place
+    """The answer, on a thread of its own: its place
     is freed when it ends, whether or not anyone still waits for it."""
     scope, agent, history = _side_question_chat(session_id)
     with _side_question_lock:
@@ -461,7 +461,7 @@ async def post_side_question(request: Request, response: Response,
     response.headers["Cache-Control"] = "no-store"
     no_store = {"Cache-Control": "no-store"}
     profile = await core._conduit_route_profile_no_store(request, profile)
-    # One bucket for the host, as for predictions: the answer runs under the
+    # One bucket for the host: the answer runs under the
     # chat's own profile whatever ?profile= names.
     await core._scoped_acquire(_side_question_limiter, profile, key="")
     body = await core._read_json_body(request, SIDE_QUESTION_MAX_BODY_BYTES)

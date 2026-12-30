@@ -428,7 +428,7 @@ async def put_muted_chat(request: Request, response: Response, profile: Optional
 # plugin's turn-end hook keeps whether each chat's last reply sent a push in
 # the profile's conduit-quiet-turns.json (agent process), and the desktop asks
 # here before it notifies, so a reply the phone hears nothing about ([SILENT],
-# a Bot Chat's answer to an update of only waits, a workstream's turn...)
+# a room lead's routing pick...)
 # stays quiet on the computer too.
 
 QUIET_TURNS_LIMIT = 240

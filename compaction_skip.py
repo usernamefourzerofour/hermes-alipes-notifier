@@ -1,6 +1,6 @@
 """A hidden turn still runs when Hermes compacts its chat.
 
-Pulse's reports, briefs and follow-ups, and a bot's wake, are hidden turns
+Conduit's nudges and the plugin's own sends are hidden turns
 (``prompt.submit`` with ``display_kind: "hidden"``). When Hermes compacts the
 chat at the start of a turn, or mid-turn, it checks that the next model call
 has a real ask after the compaction's handoff (agent/conversation_loop.py,
@@ -8,13 +8,12 @@ has a real ask after the compaction's handoff (agent/conversation_loop.py,
 no row with a display kind as an ask, so a hidden turn's own ask doesn't count
 either: Hermes skips the model call and writes its status line,
 "Context was compacted. The previous response is complete — awaiting your
-next message.", as the turn's reply. Pulse took that line as its report and
-its morning brief (Eric's tester, 2026-11-06).
+next message.", as the turn's reply.
 
 Until Hermes counts it, a hidden ask that is the chat's last row is this
 turn's own, so the turn goes on to the model as an ask the user typed would.
 Any other skip is left to Hermes. The status lines themselves are never a
-reply worth a card or a push (``notice``).
+reply worth a push (``notice``).
 """
 
 from __future__ import annotations
@@ -46,8 +45,8 @@ ON_DUTY = "conduit_push_compaction_skip_guards"
 
 # Hermes' final responses for a turn compaction ended without a model call
 # (agent/conversation_loop.py, _HANDOFF_SKIP_FINAL_RESPONSE and
-# _COMPRESSION_TIMEOUT_FINAL_RESPONSE), and what each means for Pulse's
-# attempt. Read from Hermes when it's here, so a reworded line still matches.
+# _COMPRESSION_TIMEOUT_FINAL_RESPONSE), and what each means for the
+# turn. Read from Hermes when it's here, so a reworded line still matches.
 SKIPPED = "Context was compacted. The previous response is complete — awaiting your next message."
 TIMED_OUT = ("Context compression timed out without reducing this conversation. No messages were "
              "dropped. Start a fresh session with /new, or check auxiliary.compression before retrying /compress.")
