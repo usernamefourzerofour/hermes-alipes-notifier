@@ -9,7 +9,7 @@ reads as Connections alone, while the runtime expands ``hermes-cli``.
 failure until ``_describe_toolsets`` reads the runtime's set, when the wrapper
 gets another look. The other test puts the plugin's wrapper on the real server
 and asks ``profiles.describe`` the way the bot editors do. Each runs in a
-child with a scratch HERMES_HOME, like test_session_route.py.
+child with a scratch HERMES_HOME.
 """
 
 from __future__ import annotations

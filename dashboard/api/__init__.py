@@ -52,7 +52,6 @@ MODULES = (
     "watch_local_live",
     "link_status",
     "desktop_views",
-    "session_route",
     "bot_toolsets",
     "rooms",
     "guests",

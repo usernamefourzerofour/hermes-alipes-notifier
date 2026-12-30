@@ -21,8 +21,8 @@ keep Hermes' answer. A profile without a saved list is Hermes' answer as is:
 it already reads the runtime's set then.
 
 The gateway publishes its split modules' bodies onto ``tui_gateway.server``
-and runs them against its globals, so the wrapper goes on the server's copy,
-as in api/session_route.py. Never imported here; every Conduit request
+and runs them against its globals, so the wrapper goes on the server's copy.
+Never imported here; every Conduit request
 installs it if the server is loaded and doesn't have it.
 """
 

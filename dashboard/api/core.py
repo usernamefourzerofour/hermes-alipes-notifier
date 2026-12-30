@@ -30,7 +30,7 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, Response
 from starlette.requests import HTTPConnection
 
-from . import bot_toolsets, link_status, session_route
+from . import bot_toolsets, link_status
 
 # The plugin's logger, under the name it always had (the module Hermes loads,
 # plugin_api.py): every module logs through it.
@@ -99,8 +99,6 @@ def _note_signed_in(connection: HTTPConnection) -> None:
     """A signed-in request from Conduit counts as the app being seen, for the
     dashboard's Conduit card (see "Link status" in api/link_status.py)."""
     link_status._note_app_request(connection)
-    # Before the app can pick a model, its pick sticks (api/session_route.py).
-    session_route.ensure_installed()
     # A bot editor's Tools switches read what the runtime gives (api/bot_toolsets.py).
     bot_toolsets.ensure_installed()
     # What it waits on isn't held up behind a busy thread (thread_turns.py).
