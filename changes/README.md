@@ -3,7 +3,7 @@
 A pull request never edits the plugin version: not `plugin.yaml`'s
 `version:`, not `dashboard/manifest.json`'s `"version"`, and no new entry in
 `CHANGELOG.md`. CI fails one that does. It adds a note here instead, one file
-per PR, named for the change (`changes/studio-reply-action.md`), directly in
+per PR, named for the change (`changes/chat-mute-list.md`), directly in
 this folder: CI refuses anything else here (a subfolder, a `.txt`), since it
 would never ship. After it
 merges, `.github/workflows/release.yml` takes every note on main, picks the
@@ -21,7 +21,7 @@ A note reads like a `CHANGELOG.md` entry without its heading:
 
 ### New and improved
 
-- In Conduit Studio, a bot can answer a note right on the change it's about.
+- A chat muted on one device is muted on all of them.
 ```
 
 - Sections, in this order: `### Security`, `### Fixes`, `### New and improved`.

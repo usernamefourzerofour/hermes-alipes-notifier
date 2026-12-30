@@ -561,21 +561,6 @@ ROUTE_CAPABILITIES = (
     # computer, answered there with Allow Once, Allow in This Chat or Don't
     # Allow; the first answer counts (notifier#1748).
     "run-asks",
-    # GET /studio/next, POST /studio/result, GET/POST /studio/blob, DELETE
-    # /studio/computer: Conduit for desktop runs a bot's conduit_studio calls
-    # against a production on the user's computer (Conduit Studio).
-    "studio",
-    # /studio/films: each film's record, small previews and the phone's
-    # inbox kept on the host for the computer it lives on, so the phone
-    # follows a film while the computer is off (Conduit Studio, 2026-12-14).
-    "studio-films",
-    # GET /studio/engine: whether Studio's engine can run on this host (and
-    # why not) and whether it runs; it is the computer `hermes-host`, where a
-    # film a bot makes lives (Conduit Studio on iPhone, stage 3).
-    "studio-host",
-    # /studio/moves: a film moved between the person's computer and this
-    # host, a copy they ask for, reusing what the host has by hash (stage 4).
-    "studio-move",
     # POST /workstreams/call-ended: a call kept with the Bot Chat ended in
     # any voice mode, so the updates its workstreams held go out.
     "work-call-ended",

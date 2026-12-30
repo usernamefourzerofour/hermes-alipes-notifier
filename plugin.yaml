@@ -47,7 +47,6 @@ provides_tools:
   - conduit_event_routes
   - conduit_location
   - conduit_user_computer
-  - conduit_studio
   - conduit_maps
   - conduit_calendar
   - conduit_phone

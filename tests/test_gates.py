@@ -50,7 +50,6 @@ feeds = _load("conduit_push.feed_tool", ROOT / "feed_tool.py")
 feed_manage = _load("conduit_push.feed_manage_tool", ROOT / "feed_manage_tool.py")
 maps = _load("conduit_push.maps_tool", ROOT / "maps_tool.py")
 pc = _load("conduit_push.pc_control_tool", ROOT / "pc_control_tool.py")
-studio = _load("conduit_push.studio_tool", ROOT / "studio_tool.py")
 room = _load("conduit_push.room_tool", ROOT / "room_tool.py")
 room_asks = _load("conduit_push.room_asks", ROOT / "room_asks.py")
 room_free_busy = _load("conduit_push.room_free_busy", ROOT / "room_free_busy.py")
@@ -83,7 +82,6 @@ def test_the_phone_tools_are_listed_before_a_device_shares_anything():
     (feed_manage, {"is_child": lambda _: False}, ["conduit_feed_manage"]),
     (maps, {"is_child": lambda _: False, "profile": lambda: "default"}, ["conduit_maps"]),
     (pc, {"is_child": lambda _: False}, ["conduit_user_computer"]),
-    (studio, {}, ["conduit_studio"]),
     (room, {"is_child": lambda _: False}, ["conduit_room"]),
     (room_asks, {"is_child": lambda _: False}, ["conduit_ask_owner"]),
     (room_free_busy, {"is_child": lambda _: False}, ["conduit_free_busy"]),

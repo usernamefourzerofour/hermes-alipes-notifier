@@ -698,11 +698,11 @@ def test_a_delivery_names_the_profile_the_entry_module_reads(monkeypatch):
 def test_another_features_note_goes_into_the_bot_chat_once_with_its_own_marks(hermes):
     # keyed in the history even with the chat's owner in this process, whose local note takes no key
     hermes.owned = True
-    assert cron_bot_chat.bot_chat_note(hermes.home, "Studio: the cut was approved.", "conduit-studio:k",
-                                       {"conduit_studio_note": True}) is None
-    assert hermes.written == [("bot-chat-tip", "conduit-studio:k", "Studio: the cut was approved.",
-                               "internal_notification", {"completion_note": ["conduit-studio:k"],
-                                                         "conduit_studio_note": True})]
+    assert cron_bot_chat.bot_chat_note(hermes.home, "Mail: the cut was approved.", "conduit-event:k",
+                                       {"conduit_event_note": True}) is None
+    assert hermes.written == [("bot-chat-tip", "conduit-event:k", "Mail: the cut was approved.",
+                               "internal_notification", {"completion_note": ["conduit-event:k"],
+                                                         "conduit_event_note": True})]
     assert hermes.notes == []
     hermes.chat = None
     assert cron_bot_chat.bot_chat_note(hermes.home, "x", "k", {}) == "no Bot Chat yet"
@@ -720,7 +720,7 @@ def test_a_note_the_history_refuses_says_so_without_the_stores_error(hermes, mon
     monkeypatch.setattr(cron_bot_chat, "BOT_CHAT_NOTE_WAIT_S", 0.0)
     hermes.refusals = 5
     with caplog.at_level("WARNING"):
-        error = cron_bot_chat.bot_chat_note(hermes.home, "x", "conduit-studio:k", {})
+        error = cron_bot_chat.bot_chat_note(hermes.home, "x", "conduit-event:k", {})
     assert error == "the Bot Chat is busy or its history can't be written now" and "active_turn" not in error
     assert "active_turn" in caplog.text and hermes.written == []
 
@@ -730,7 +730,7 @@ def test_a_note_whose_bot_chat_tip_lookup_fails_says_so_briefly(hermes, monkeypa
         raise RuntimeError("state.db is locked")
     monkeypatch.setattr(cron_bot_chat, "_bot_chat", broken)
     with caplog.at_level("WARNING"):
-        error = cron_bot_chat.bot_chat_note(hermes.home, "x", "conduit-studio:k", {})
+        error = cron_bot_chat.bot_chat_note(hermes.home, "x", "conduit-event:k", {})
     assert error == "the Bot Chat is busy or its history can't be written now"
     assert "state.db is locked" in caplog.text and hermes.written == []
 

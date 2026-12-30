@@ -510,8 +510,8 @@ BOT_CHAT_NOTE_WAIT_S = 10.0
 
 def bot_chat_note(home: Path, text: str, key: str, marks: dict) -> Optional[str]:
     """A note in the profile's Bot Chat (wherever compaction moved it), no
-    turn: what another feature tells the person and the bot there (Conduit
-    Studio's milestones). Always written into the history, never through the
+    turn: what another feature tells the person and the bot there (a
+    connector event). Always written into the history, never through the
     owner's local note, which takes no key or marks: a retry of the same key
     then lands once wherever the owner runs. The caller owns the text's
     form (it isn't rewritten as a cron report's references are). Waits at

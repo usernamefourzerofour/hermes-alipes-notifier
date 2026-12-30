@@ -392,13 +392,15 @@ def ended_on_notice(home: Path, session_id: Any) -> bool:
     return bool(said) and all(content.startswith(BACKGROUND_NOTICE_HEAD) for content in said)
 
 
+def steered_words(text: str) -> str:
+    """The user's own words in a steered row, without Hermes' out-of-band wrapper."""
+    return STEER_OPEN_INLINE.sub("", text).replace(STEER_CLOSE, "").strip("\n").rstrip()
+
+
 def _users_own(prompt: tuple[str, Any]) -> bool:
     content, shown = prompt
     if shown == "steer":
-        # The user's, unless all it holds is a Conduit Studio note steered into the turn.
-        from . import studio_plan_note
-
-        return bool(studio_plan_note.steered_words(content))
+        return bool(steered_words(content))
     return shown is None and not content.startswith(_WAKE_STARTS)
 
 
@@ -512,13 +514,11 @@ def own_words(content: str, ours: list[str], shown: Optional[str] = None) -> str
     inside its wrapper whether or not the row still says it's one: a condensed chat can lose that mark, and half the
     ledger's "the user said" lines were the bots' own messages (2026-12-23). From where a shortened copy of one of the
     plugin's begins, nothing is surely the user's."""
-    from . import studio_plan_note
-
     steered = [match[1] for match in STEERED.finditer(content)]
     around = _STEER_OPEN.sub("", STEERED.sub("\n", content)).replace(STEER_CLOSE, "")
     said = []
     for text, typed_in in [(around, shown == "steer" and not steered), *((text, True) for text in steered)]:
-        # The plugin's own words first, as they were sent: one that carries a Studio line still matches
+        # The plugin's own words first, as they were sent
         for own in ours:
             text = text.replace(own, "\n")
         begins = [at for own in (*ours, PEER_FACT) if (at := text.find(own[:_SAME_START])) >= 0]
@@ -529,9 +529,7 @@ def own_words(content: str, ours: list[str], shown: Optional[str] = None) -> str
         if text.lstrip().startswith(_ATTACHED):
             continue  # the file one of the plugin's messages named, not theirs
         if typed_in:
-            # Never a Conduit Studio note steered with them (notifier #1739): the board would quote it
-            # as the user's.
-            text = studio_plan_note.steered_words(text)
+            text = steered_words(text)
         else:
             text = _NOTED.sub("", text)
             if hermes_own(text) or text.lstrip().startswith(_TASK_LIST):
