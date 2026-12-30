@@ -373,7 +373,7 @@ def test_an_unloaded_plugin_leaves_no_module_behind(tmp_path):
                           capture_output=True, text=True, check=True, timeout=60)
     loaded, alive = done.stdout.strip().split(" ", 1)
 
-    assert int(loaded) > 100
+    assert int(loaded) > 60
     assert alive == "[]", "a reload kept the last load's modules alive (notifier #1262)"
 
 

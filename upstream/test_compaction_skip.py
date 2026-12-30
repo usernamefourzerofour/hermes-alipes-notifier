@@ -34,7 +34,7 @@ from typing import Any, Dict, List
 import pytest
 
 from conftest import COPY_IGNORE, PLUGIN, ROOT, TOKEN, _free_port, _hermes_bin, once_the_gateway_is_up, own_host
-from test_bot_work import _fake_llm, _text_of, _write_profile
+from own_dashboard import _fake_llm, _text_of, _write_profile
 
 WAIT_S = 180
 # Pulse's chat: earlier hidden turns, then one the provider turns down as too

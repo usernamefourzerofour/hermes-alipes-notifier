@@ -1,4 +1,4 @@
-"""Shared fixtures: no test leaves Pulse's loop thread running.
+"""Shared fixtures.
 
 Test modules stand in for the Hermes modules they need when Hermes isn't
 there (``if "hermes_constants" not in sys.modules: ...``). Inside a real
@@ -21,7 +21,7 @@ import pytest
 
 # Never the real Hermes home: inside a Hermes install, Hermes' own
 # get_hermes_home would hand the tests ~/.hermes, where a test's files (the
-# workstreams registry, the calls store) would land among the user's and
+# calls store) would land among the user's and
 # change what later tests read. Set before anything imports Hermes.
 # HOME goes with it: a real Hermes takes any home under ~/.hermes for ~/.hermes
 # itself (get_default_hermes_root), and that's where the temporary folder is
@@ -121,10 +121,7 @@ open(_no_home_parent, "w").close()
 os.environ["CONDUIT_TESTS_NO_HOME"] = os.path.join(_no_home_parent, "hermes")
 del _no_home_parent
 # The host's clock in UTC, as on CI's runners, whatever zone the machine is
-# in (notifier #742). Pulse falls back to the host's zone, and a fixture
-# that puts the morning brief out of reach does so in that zone; a test that
-# then sets Pulse's zone to UTC moved the brief into reach on a host east
-# of UTC (or late in the day west of it). Tests of a zone set one themselves.
+# in (notifier #742). Tests of a zone set one themselves.
 os.environ["TZ"] = "UTC"
 if hasattr(time, "tzset"):
     time.tzset()

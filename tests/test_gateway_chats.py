@@ -18,7 +18,7 @@ if "conduit_push" not in sys.modules:
     _pkg.__path__ = [str(ROOT)]
     sys.modules["conduit_push"] = _pkg
 
-from conduit_push import gateway_chats, pulse_host, turn_surface  # noqa: E402
+from conduit_push import gateway_chats, turn_surface  # noqa: E402
 
 
 class FakeConnection:
@@ -372,37 +372,6 @@ def test_a_typed_message_read_aloud_keeps_its_heard_hint_on_the_authority():
     assert turn_surface.HEARD_HINT not in (turn_surface.note(False, "hello", session_id="auth-4") or "")
 
 
-def test_pulse_sends_on_the_authority_with_its_model(monkeypatch):
-    calls = []
-
-    class Chats:
-        def dispatch(self, frame, transport):
-            calls.append((frame["method"], frame["params"]))
-            if frame["method"] == "session.resume":
-                return {"result": {"session_id": "pulse-1", "revision": 5, "execution_generation": 2,
-                                   "info": {"model": "old", "provider": "custom"}}}
-            if frame["method"] == "session.mutate":
-                if "confirm" in frame["params"]["payload"]:
-                    return {"result": {"model": "fake-model-2"}}
-                return {"result": {"status": "confirmation_required", "confirm": "tok"}}
-            return {"result": {"status": "started"}}
-
-        def release(self, transport):
-            calls.append(("release", None))
-
-    monkeypatch.setattr(pulse_host, "_authority_chats", lambda: Chats())
-    sent = pulse_host.send("pulse-1", "check in", profile="pulsebot", model={"provider": "custom", "model": "fake-model-2"})
-    # The authority started it at once: Pulse reads it as the TUI gateway's "streaming".
-    assert sent == pulse_host.Sent(True, "streaming", "started")
-    methods = [method for method, _ in calls]
-    assert methods == ["session.resume", "session.mutate", "session.mutate", "prompt.submit", "release"]
-    assert calls[0][1] == {"session_id": "pulse-1", "omit_messages": True, "profile": "pulsebot"}
-    assert calls[2][1]["payload"] == {"model": "fake-model-2", "provider": "custom", "confirm": "tok"}
-    assert calls[2][1]["expected_revision"] == 5 and calls[2][1]["expected_generation"] == 2
-    assert calls[3][1] == {"session_id": "pulse-1", "text": "check in", "display_kind": "hidden", "profile": "pulsebot"}
-    assert pulse_host.on_authority() and pulse_host.available()
-
-
 def test_an_authority_report_waits_for_a_queued_turn():
     now = [1000.0]
     report = turn_surface.Report("auth-old", turn_surface.text_sha256("yes"), "watch", "spoken")
@@ -462,22 +431,6 @@ def test_an_error_with_odd_data_is_still_an_answer(gateway):
     answers["session.resume"] = {"result": {"session_id": "o1", "execution_generation": 1}}
     answer = _call(chats, Transport(), "session.steer", {"session_id": "o1", "text": "x"})
     assert answer["error"]["message"] == "nope"
-
-
-def test_under_the_gateway_pulse_never_uses_the_listeners_tui_registry(monkeypatch):
-    # The listener loads the TUI gateway too, but its chats are the authority's.
-    server = types.ModuleType("tui_gateway.server")
-    server._methods = {pulse_host.RESUME: lambda *a: None, pulse_host.SUBMIT: lambda *a: None}
-    monkeypatch.setitem(sys.modules, "tui_gateway.server", server)
-    monkeypatch.delitem(sys.modules, "gateway.run_api", raising=False)
-    assert pulse_host._methods() is server._methods
-    run_api = types.ModuleType("gateway.run_api")
-    run_api._ACTIVE_RUNNER = types.SimpleNamespace()
-    monkeypatch.setitem(sys.modules, "gateway.run_api", run_api)
-    assert pulse_host._methods() is None
-    # The authority can't be reached: unavailable, not the TUI registry.
-    monkeypatch.setattr(pulse_host, "_authority_chats", lambda: None)
-    assert not pulse_host.available()
 
 
 def test_a_control_refused_on_a_lagging_fence_reads_the_chat_and_goes_again(gateway):
@@ -1032,21 +985,6 @@ def test_under_the_gateway_the_broker_never_use_the_listeners_tui_registry(monke
     assert session_broker.server() is None
     runner.session_authority = object()
     assert session_broker.on_authority(session_broker.server())
-
-
-def test_pulse_on_the_authority_names_the_update_for_a_desktop_chat(monkeypatch):
-    # Issue 713: the gateway answers not_found for a Desktop-made chat before Hermes 0.22.6.
-    class Chats:
-        def dispatch(self, frame, transport):
-            return {"error": {"code": 4004, "message": "not_found", "data": {"reason": "not_found"}}}
-
-        def release(self, transport):
-            pass
-
-    monkeypatch.setattr(pulse_host, "_authority_chats", lambda: Chats())
-    monkeypatch.setattr(pulse_host, "hermes_version", lambda: (0, 22, 5))
-    sent = pulse_host.send("pulse-1", "check in")
-    assert not sent.ok and sent.detail.startswith("Update Hermes to 0.22.6 or newer"), sent
 
 
 def test_on_the_authority_a_wake_that_timed_out_says_it_may_have_gone(tmp_path, monkeypatch):

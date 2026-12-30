@@ -391,7 +391,7 @@ def listener(tmp_path_factory: pytest.TempPathFactory):
         speech.start()
         speaking = True
         shutil.copytree(ROOT, home / "plugins" / PLUGIN, ignore=COPY_IGNORE)
-        # Test-only routes that drive the plugin's own chats as its Watch calls and Pulse do.
+        # Test-only routes that drive the plugin's own chats as its Watch and voice calls do.
         shutil.copytree(Path(__file__).parent / "listener_driver", home / "plugins" / DRIVER,
                         ignore=shutil.ignore_patterns("__pycache__"))
         (home / "config.yaml").write_text(yaml.safe_dump({
@@ -787,76 +787,6 @@ def test_watch_jobs_session_api_runs_its_chats_on_the_authority(listener):
     assert "RUN the job" in listener.run(script)
 
 
-@pytest.mark.parametrize("profile", ["", SIBLING])
-def test_a_workstream_runs_on_the_authority_so_the_phone_opens_it(listener, profile):
-    """A bot's workstream is one of the authority's chats, on the launch
-    profile or a sibling one: the broker starts, reads, answers, sends to and
-    stops it there, and the phone opens it. Run in the TUI gateway a gateway
-    process also loads, it held the chat, and the phone's resume was refused
-    (runtime_coordination_required)."""
-    async def connect(sock: ConduitSocket) -> None:
-        # A socket loads the TUI gateway's module into the gateway process,
-        # where the broker used to find it.
-        await sock.result("session.list", {"limit": 1})
-    listener.run(connect)
-    status, out = listener.plugin_call(f"work-run?bot={profile}", plugin=DRIVER, timeout=240)
-    assert status == 200, out
-    assert out["api"] == "_AuthorityChats", out
-    assert out["live_ids"] is True, out
-    assert out["approvals"][0]["command"], out
-    assert out["answered"] is True, out
-    assert out["idle_stop"] is False, out
-    assert out["sent"][0] in ("started", "queued") and out["sent"][1] == out["session_id"], out
-    assert out["stopped"] is True, out
-    assert out["woke"] in ("queued", "started", "streaming"), out
-    assert out["bypass_on"] == {"key": "yolo", "value": "1", "scope": "session"}, out
-    assert out["bypass_off"] is True, out
-    # The chosen folder and model reach the authority's session.
-    assert out["stored"] and out["stored"]["cwd"] == out["folder"], out
-    assert out["stored"]["model"] == "fake-model", out
-    # A restart's stop is the gateway's own, with the TUI gateway's stopper
-    # loaded or not (Hermes v0.23.3 on a separate gateway unit): watched there,
-    # so a workstream it stops is recovered, and the plugin page says nothing.
-    status, watch = listener.plugin_call("work-shutdown-watch", plugin=DRIVER)
-    # And a serving gateway isn't taken for a stopping one, or every user's stop would be.
-    assert status == 200 and watch == {"on_gateway": True, "watched": True, "stopping": False}, watch
-    status, caps = listener.plugin_call("capabilities")
-    assert status == 200 and "workstream-recovery" not in caps.get("degraded", []), caps
-
-    params = {**_resume(out["session_id"], omit_messages=False), **({"profile": profile} if profile else {})}
-    query = urllib.parse.urlencode({"bot": profile, "session": out["session_id"], "text": "PING after the open"})
-
-    def users(snapshot: Dict[str, Any]) -> List[str]:
-        return [str(m.get("text") or m.get("content") or "") for m in snapshot["messages"] if m.get("role") == "user"]
-
-    async def script(sock: ConduitSocket) -> Dict[str, Any]:
-        # Conduit names the bot's profile on every request (#2262).
-        frame = await sock.call("session.resume", params)
-        assert "error" not in frame, frame["error"]
-        # With the phone (or the Webapp) holding it open, the chat has one
-        # writer: the broker's next message reaches the same conversation
-        # (issue 750), sent while this socket is still connected.
-        status, later = await asyncio.to_thread(listener.plugin_call, f"work-send?{query}", None, DRIVER, 180)
-        assert status == 200, later
-        assert later["sent"][1] == out["session_id"], later
-        # The message may wait behind the wake's turn: watch the chat until
-        # it's one of the conversation's messages, not a queued one.
-        deadline = time.monotonic() + 90
-        while True:
-            again = await sock.call("session.resume", params)
-            assert "error" not in again, again["error"]
-            if any("PING after the open" in text for text in users(again["result"])) or time.monotonic() > deadline:
-                return {"opened": frame["result"], "after": again["result"]}
-            await asyncio.sleep(1)
-    result = listener.run(script)
-    opened, after = result["opened"], result["after"]
-    assert opened["session_id"] == out["session_id"], opened
-    assert any("Brief: RUN the job" in text for text in users(opened)), users(opened)
-    assert any("a long follow up" in text for text in users(opened)), users(opened)
-    assert after["session_id"] == out["session_id"], after
-    assert any("PING after the open" in text for text in users(after)), users(after)
-
-
 def test_a_watch_calls_local_live_chat_runs_on_the_authority(listener):
     status, out = listener.plugin_call("watch-call-turn", plugin=DRIVER, timeout=180)
     assert status == 200, out
@@ -867,20 +797,16 @@ def test_a_watch_calls_local_live_chat_runs_on_the_authority(listener):
     assert told and "[Conduit: this message came from the user's Apple Watch, spoken." in told[0], told
 
 
-def test_pulse_sends_its_turn_into_its_chat_on_the_authority(listener):
-    sid = _turn(listener, "my pulse chat")
-    status, out = listener.plugin_call(f"pulse-send?chat_id={sid}", plugin=DRIVER, timeout=180)
+def test_the_plugins_hidden_turn_runs_in_its_chat_on_the_authority(listener):
+    sid = _turn(listener, "my call's chat")
+    status, out = listener.plugin_call(f"plugin-send?chat_id={sid}", plugin=DRIVER, timeout=180)
     assert status == 200, out
-    # An idle chat's turn may start before the receipt comes back ("started", read as streaming).
-    assert out["available"] is True and out["ok"] is True, out
-    assert (out["status"], out["detail"]) in {("queued", "queued"), ("streaming", "started")}, out
+    # An idle chat's turn may start before the receipt comes back.
+    assert out["api"] == "_AuthorityChats" and out["status"] in ("queued", "started", "streaming"), out
     deadline = time.monotonic() + 60
-    while not _told("PULSE check in"):
-        assert time.monotonic() < deadline, "Pulse's turn never ran"
+    while not _told("PLUGIN check in"):
+        assert time.monotonic() < deadline, "the plugin's turn never ran"
         time.sleep(0.5)
-    # On Pulse's model: the guarded switch was confirmed with its token.
-    assert any(r["model"] == "fake-model-2" for r in _FakeModel.seen
-               if "PULSE check in" in json.dumps(r["messages"])), [r["model"] for r in _FakeModel.seen[-3:]]
 
 
 def test_bot_chat_create_and_redirect_in_conduits_shapes(listener):
@@ -1078,21 +1004,21 @@ def test_reload_mcp_and_skills_run_in_conduits_shapes_on_the_dashboard(dashboard
     asyncio.run(script())
 
 
-def test_pulse_opens_a_desktop_hosted_chat_with_no_gateway_receipt(listener):
-    """Issue 713: a Pulse chat a dashboard's own session host made (source
+def test_the_plugin_opens_a_desktop_hosted_chat_with_no_gateway_receipt(listener):
+    """Issue 713: a chat a dashboard's own session host made (source
     desktop, no chat id, session key or receipt) outlives that process; the
-    authority Pulse's turn reaches after the leader moves still opens it."""
-    sid = f"desktop-pulse-{uuid.uuid4().hex[:8]}"
+    authority the plugin's turn reaches still opens it."""
+    sid = f"desktop-made-{uuid.uuid4().hex[:8]}"
     db = sqlite3.connect(listener.home / "state.db")
     try:
-        db.execute("INSERT INTO sessions (id, source, title, started_at) VALUES (?, 'desktop', 'Pulse', ?)",
+        db.execute("INSERT INTO sessions (id, source, title, started_at) VALUES (?, 'desktop', 'Made on Desktop', ?)",
                    (sid, time.time()))
         db.commit()
     finally:
         db.close()
-    status, out = listener.plugin_call(f"pulse-send?chat_id={sid}", plugin=DRIVER, timeout=180)
+    status, out = listener.plugin_call(f"plugin-send?chat_id={sid}", plugin=DRIVER, timeout=180)
     assert status == 200, out
-    assert out["ok"] is True, out
+    assert out["status"] in ("queued", "started", "streaming"), out
     # Opening it gave it the gateway's receipt, so any later restart still finds it, and the turn
     # and its reply landed in that chat, not in one the authority made for it.
     def stored() -> tuple:
@@ -1101,7 +1027,7 @@ def test_pulse_opens_a_desktop_hosted_chat_with_no_gateway_receipt(listener):
             keys = [row[0] for row in db.execute("SELECT key FROM state_meta WHERE key LIKE ?", (f"%:{sid}",))]
             roles = [row[0] for row in db.execute(
                 "SELECT role FROM messages WHERE session_id = ? AND (role != 'user' OR content LIKE ?)",
-                (sid, "%PULSE check in%"))]
+                (sid, "%PLUGIN check in%"))]
         finally:
             db.close()
         return keys, roles
@@ -1109,10 +1035,10 @@ def test_pulse_opens_a_desktop_hosted_chat_with_no_gateway_receipt(listener):
     deadline = time.monotonic() + 60
     keys, roles = stored()
     while not ("user" in roles and "assistant" in roles):
-        assert time.monotonic() < deadline, f"Pulse's turn and reply never landed in the chat: {roles}"
+        assert time.monotonic() < deadline, f"the turn and reply never landed in the chat: {roles}"
         time.sleep(0.5)
         keys, roles = stored()
-    assert keys, "the chat has no gateway receipt after Pulse opened it"
+    assert keys, "the chat has no gateway receipt after the plugin opened it"
 
 
 def test_new_tells_hermes_plugins_and_leaves_the_old_chat_open(listener):

@@ -155,7 +155,7 @@ def sockets(monkeypatch):
     api.link_status._link_client_noted.clear()
 
 
-SOCKETS = ["/grok-live/socket", "/speech-server/socket", "/local-live/socket", "/terminals/socket"]
+SOCKETS = ["/grok-live/socket", "/speech-server/socket", "/local-live/socket"]
 
 
 @pytest.mark.parametrize("path", SOCKETS)
@@ -185,7 +185,7 @@ def test_a_signed_in_socket_counts_as_the_app_being_seen(sockets, monkeypatch):
 def test_a_signed_in_request_still_counts(sockets):
     sockets.client.get(f"{BASE}/no-such-route", headers=CONDUIT)
     assert sockets.patches == []
-    sockets.client.get(f"{BASE}/terminals", headers=CONDUIT)
+    sockets.client.get(f"{BASE}/live-steps", headers=CONDUIT)
     assert sockets.patches == ["session_route", "bot_toolsets"]
     assert list(api.link_status._link_client_noted) == ["ios"]
 

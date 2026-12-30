@@ -1,6 +1,6 @@
 """A cron job delivered to a Bot Chat on a real Hermes (cron_bot_chat).
 
-Its own dashboard with a fake model, as test_bot_work's. The Bot Chat is made
+Its own dashboard with a fake model, as test_compaction_skip's. The Bot Chat is made
 on the app's socket, then two jobs with ``deliver: bot-chat`` run from the
 dashboard's Run now: one the user lets the bot act on, then one that just
 shows its report, and then the user writes in the Bot Chat. The test checks
@@ -30,7 +30,7 @@ from typing import Any, Dict, List
 import pytest
 
 from conftest import COPY_IGNORE, PLUGIN, ROOT, TOKEN, _free_port, _hermes_bin, once_the_gateway_is_up, own_host
-from test_bot_work import _fake_llm, _text_of, _write_profile
+from own_dashboard import _fake_llm, _text_of, _write_profile
 
 HEADER = 'report: shown in the chat, no reply asked for]'
 WAIT_S = 120

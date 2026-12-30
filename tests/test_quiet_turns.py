@@ -181,7 +181,7 @@ def test_a_failed_turns_end_marks_its_decision_and_an_answered_ones_doesnt(pushe
 
 def test_a_pushed_failure_is_loud_and_one_kept_quiet_stays_quiet(pushed, tmp_path, monkeypatch):  # noqa: F811
     store = quiet_turns.QuietTurnStore(tmp_path)
-    monkeypatch.setattr(plugin, "_waits_only_turn", lambda turn_id, end=False: True)
+    monkeypatch.setattr(plugin, "_progress_quiet", lambda session_id, turn_id: True)
     plugin._post_llm_call(session_id="bc", turn_id="t1", assistant_response="Error: the model refused.")
     assert store.newest(["bc"])["quiet"] is True
     plugin._on_session_end(session_id="bc", turn_id="t1", failed=True)
@@ -216,15 +216,12 @@ def test_an_unreadable_file_is_not_overwritten(tmp_path, monkeypatch):
     assert store.path.read_text(encoding="utf-8") == saved
 
 
-def test_a_silent_reply_and_a_waits_only_answer_are_kept_quiet_and_a_reply_is_not(pushed, tmp_path, monkeypatch):  # noqa: F811
+def test_a_silent_reply_is_kept_quiet_and_a_reply_is_not(pushed, tmp_path):  # noqa: F811
     store = quiet_turns.QuietTurnStore(tmp_path)
     plugin._post_llm_call(session_id="bc", turn_id="t1", assistant_response="[SILENT]")
     assert store.newest(["bc"])["quiet"] is True
     plugin._post_llm_call(session_id="bc", turn_id="t2", assistant_response="W2 is done.")
     assert store.newest(["bc"])["quiet"] is False
-    monkeypatch.setattr(plugin, "_waits_only_turn", lambda turn_id, end=False: turn_id == "t3")
-    plugin._post_llm_call(session_id="bc", turn_id="t3", assistant_response="W3 needs your OK above.")
-    assert store.newest(["bc"])["quiet"] is True
 
 
 def test_a_store_that_cant_be_written_never_breaks_the_turn(pushed, monkeypatch):  # noqa: F811

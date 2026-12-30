@@ -171,8 +171,8 @@ def test_voice_and_room_guards_install_and_uninstall_together(monkeypatch):
     room.loader.exec_module(room_module)
 
     class MemoryManager:
-        def prefetch_all(self, query, *, session_id=""):
-            return "turn recall"
+        def sync_all(self, *args, session_id="", **kwargs):
+            return "synced"
 
         def _prefetch_provider(self, provider, query, *, session_id=""):
             return "turn recall"
@@ -184,12 +184,12 @@ def test_voice_and_room_guards_install_and_uninstall_together(monkeypatch):
     monkeypatch.delitem(sys.modules, coord.ON_DUTY, raising=False)
     monkeypatch.delitem(sys.modules, room_module.ON_DUTY, raising=False)
 
-    own_all, own_provider = MemoryManager.prefetch_all, MemoryManager._prefetch_provider
+    own_all, own_provider = MemoryManager.sync_all, MemoryManager._prefetch_provider
     assert coord.install() and room_module.install()
-    assert MemoryManager.prefetch_all is not own_all
+    assert MemoryManager.sync_all is not own_all
     assert MemoryManager._prefetch_provider is not own_provider
     room_module.uninstall()
-    assert MemoryManager.prefetch_all is own_all
+    assert MemoryManager.sync_all is own_all
     assert MemoryManager._prefetch_provider is not own_provider, "the voice wrapper stays until it uninstalls"
     coord.uninstall()
     assert MemoryManager._prefetch_provider is own_provider
@@ -206,8 +206,8 @@ def test_two_loads_restore_hermes_methods_in_either_unload_order(monkeypatch):
         return module
 
     class MemoryManager:
-        def prefetch_all(self, query, *, session_id=""):
-            return "turn recall"
+        def sync_all(self, *args, session_id="", **kwargs):
+            return "synced"
 
         def _prefetch_provider(self, provider, query, *, session_id=""):
             return "turn recall"
@@ -217,7 +217,7 @@ def test_two_loads_restore_hermes_methods_in_either_unload_order(monkeypatch):
     monkeypatch.setitem(sys.modules, "agent", types.ModuleType("agent"))
     monkeypatch.setitem(sys.modules, "agent.memory_manager", module)
 
-    own_all, own_provider = MemoryManager.prefetch_all, MemoryManager._prefetch_provider
+    own_all, own_provider = MemoryManager.sync_all, MemoryManager._prefetch_provider
     for order in ("newer-first", "older-first"):
         voice1 = load(f"conduit_voice_coord_{order}_1", ROOT / "voice_recall_coord.py")
         room1 = load(f"conduit_room_memory_{order}_1", ROOT / "room_memory.py")
@@ -231,5 +231,5 @@ def test_two_loads_restore_hermes_methods_in_either_unload_order(monkeypatch):
             room2.uninstall(); voice2.uninstall(); room1.uninstall(); voice1.uninstall()
         else:
             room1.uninstall(); voice1.uninstall(); room2.uninstall(); voice2.uninstall()
-        assert MemoryManager.prefetch_all is own_all, f"prefetch_all stranded ({order})"
+        assert MemoryManager.sync_all is own_all, f"sync_all stranded ({order})"
         assert MemoryManager._prefetch_provider is own_provider, f"_prefetch_provider stranded ({order})"

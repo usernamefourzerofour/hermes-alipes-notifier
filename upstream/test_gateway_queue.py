@@ -270,13 +270,13 @@ def test_the_plugins_own_lost_turn_is_discarded_by_its_next_send(gateway):
     rows = gateway.run(lost)
     assert len(rows) == 1 and rows[0]["input_id"].startswith("conduit-plugin-"), rows
 
-    # Pulse's next turn in that chat discards it first, so it runs.
-    status, sent = gateway.plugin_call(f"pulse-send?chat_id={sid}", plugin=DRIVER, timeout=180)
-    assert status == 200 and sent["ok"] is True, sent
+    # The plugin's next turn in that chat discards it first, so it runs.
+    status, sent = gateway.plugin_call(f"plugin-send?chat_id={sid}", plugin=DRIVER, timeout=180)
+    assert status == 200 and sent["status"], sent
 
     async def ran(sock: ConduitSocket) -> List[str]:
-        return await _until(lambda: _ran(sock, sid, "PULSE check in"), "Pulse's turn running")
-    assert "PULSE check in" in gateway.run(ran)
+        return await _until(lambda: _ran(sock, sid, "PLUGIN check in"), "the plugin's turn running")
+    assert "PLUGIN check in" in gateway.run(ran)
 
 
 def test_a_persons_lost_turn_is_left_for_them(gateway):
@@ -291,12 +291,12 @@ def test_a_persons_lost_turn_is_left_for_them(gateway):
     gateway.run(before)
     gateway.kill()
     gateway.start()
-    status, sent = gateway.plugin_call(f"pulse-send?chat_id={out['sid']}", plugin=DRIVER, timeout=180)
-    assert status == 200 and sent["ok"] is True, sent
+    status, sent = gateway.plugin_call(f"plugin-send?chat_id={out['sid']}", plugin=DRIVER, timeout=180)
+    assert status == 200 and sent["status"], sent
 
     async def after(sock: ConduitSocket) -> None:
         rows = await _pending(sock, out["sid"])
-        # The person's turn is still theirs to discard or resend; Pulse's waits behind it.
+        # The person's turn is still theirs to discard or resend; the plugin's waits behind it.
         assert [(r["text"], r["status"]) for r in rows][0] == ("mine", "unknown"), rows
         assert any(r["status"] == "queued" for r in rows), rows
 

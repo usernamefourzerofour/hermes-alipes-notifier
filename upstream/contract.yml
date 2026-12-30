@@ -57,10 +57,6 @@ watch_paths:
   - session_rules/user_provenance.py
   - hermes_state.py
   - gateway/hosted_room*.py
-  # reactions.py: conduit_react runs Hermes' react_to_message_tool (loaded with importlib), which
-  # paints the reaction live through tools.desktop_ui.emit.
-  - tools/react_to_message_tool.py
-  - tools/desktop_ui.py
   - website/docs/user-guide/features/plugins.md
   - website/docs/user-guide/features/extending-the-dashboard.md
   # session_route.py wraps tui_gateway.server._runtime_model_config through sys.modules,
@@ -97,7 +93,7 @@ watch_paths:
   - tui_gateway/contracts/
   # gateway_chats.py reads all_authorities, owner_scope and each authority's sessions
   # through sys.modules, which the scanner can't see; a rename there would fall back
-  # to the default profile's settings for Predictions.
+  # to the default profile's settings for side questions.
   - gateway/session_authorities.py
   # Hermes' legacy fallback that serves Conduit's host verbs (projects, profiles, MCP)
   # on the listener (test_conduits_host_verbs_answer_on_the_listener).
@@ -228,7 +224,7 @@ notes:
     session.steer. It checks the same authority, epoch, session, generation (executing, or returned and
     still adopted) and agent (adopted, else _runs_own_agent and agent as in steer_agent) and its api_mode
     across dispatch. Hermes' own
-    loop (agent.interrupt_control's redirect) refuses before it keeps anything, so work_broker and watch_jobs
+    loop (agent.interrupt_control's redirect) refuses before it keeps anything, so session_broker and watch_jobs
     send the words again; a codex_app_server turn may have taken them. A rename makes a voice message sent as
     a reply ends come back as maybe sent (notifier issue 2112). upstream/test_redirect_refusal.py runs both.
   an ask waiting on the user's computer: >-
@@ -299,16 +295,8 @@ notes:
     the ambient one: Hermes' hosted-document fence retires only files under the root a delete
     names, issue 945) since Hermes'
     2026-11-18 canary removed SessionDB (issues 883-897), and SessionDB on a release before it. It
-    feeds the session titles that tell a Bot Chat (its step budget, board and coordination), cron
-    reports shown in a Bot Chat, voice calls' rows and tags, room chat cleanup, workstream
-    transcripts and the stored source that keeps a woken Kanban worker's turns quiet (automation turns). A missing repository verb turns its feature off or fails its route.
-  message reactions: >-
-    reactions.py hands a turn the user's reactions since the last one (the messages repository's
-    take_unseen_reactions, author "user", through hermes_store.py; SessionDB.take_unseen_reactions
-    on a release), since Hermes announces them only behind display.message_reactions and only on
-    hermes dashboard (tui_gateway/methods_prompt.py's _pending_reaction_notes). conduit_react calls
-    tools.react_to_message_tool.react_to_message_tool(emoji, message_row_id, messages_back), whose
-    desktop_ui toolset only Hermes' desktop sessions get (feature map: "Message row actions").
+    feeds the session titles that tell a Bot Chat apart, cron
+    reports shown in a Bot Chat, voice calls' rows and tags, room chat cleanup and the stored source that keeps a woken Kanban worker's turns quiet (automation turns). A missing repository verb turns its feature off or fails its route.
   off-turn push home: >-
     __init__.py's _in_session_home runs a background task's finish push (subagent_stop) and a chat's
     close (on_session_finalize, on Hermes' own thread) under hermes_constants.set_hermes_home_override
@@ -335,7 +323,7 @@ notes:
     /api/model/set takes them for Conduit's Helper models (feature map: "Helper models",
     hermes-conduit#2871, #2909). Hermes reads group_router from the install's default profile for
     every auto-routed room. Without the list, the rows aren't offered and the models stay a
-    config.yaml edit (upstream/test_helper_models.py).
+    config.yaml edit.
   clearing a config key: >-
     dashboard/api/config_unset.py reads a profile's config.yaml with
     hermes_cli.config.require_readable_config_before_write (read_raw_config before it), takes keys
@@ -367,9 +355,7 @@ notes:
     answers 501 and the apps read Hermes' route (upstream/test_plugin_catalog.py).
   background review fence: >-
     review_notices wraps agent.background_review._run_review_in_thread and, through
-    room_memory.review_snapshot, leaves Pulse's turns out of what Hermes' memory/skill review reads,
-    and stops an automatic review a Pulse ask set off or one in a guarded group room
-    (hermes-conduit#3515, feature map: "Pulse"). A stopped review is released with
+    room_memory, stops an automatic review in a guarded group room (hermes-conduit#3515). A stopped review is released with
     finish_background_review_run, as Hermes ends a cancelled one; without it the review just isn't run.
   what a review changed: >-
     review_notices also wraps agent.background_review.summarize_background_review_actions, which
@@ -378,18 +364,6 @@ notes:
     (tools.memory_tool.get_memory_dir, tools.skill_manager_tool._find_skill) for GET /review-changes
     (hermes-conduit-desktop#1757, feature map: "Self-improvement updates"). Without the summary
     function Conduit lists nothing under a review; Hermes' own summary is never changed.
-  prediction fork lifecycle: >-
-    dashboard/api/chats.py uses agent.background_review.release_cache_parity_fork
-    when available to attribute prediction usage and release only fork clients
-    (feature map: "Predictions"). Without that helper it records usage and calls
-    release_clients directly; it must never close the shared chat's session resources.
-  stopping a waiting workstream's agents: >-
-    work_tool._stop_agents calls agent.subagents.registry.interrupt_subagent (tools.delegate_tool_registry
-    before v0.23.6) with the
-    child_subagent_id subagent_start reported (feature map: "Delegate agents a chat started"). Hermes
-    stops a chat's delegate agents only with its running turn, so a workstream stopped while it waits
-    for them stops them itself. Without it they run on, and the turns their results start are
-    stopped instead.
   stopping a clarify the host couldn't show: >-
     clarify_loop._interrupted calls tools.context.is_interrupted (tools.interrupt before v0.23.6)
     on the agent's thread while the device card waits for a question Hermes answered "undelivered" (a Bot Chat turn with nobody
@@ -422,12 +396,6 @@ notes:
     thread of its own). Conduit's first requests for a profile arrive together, so the file runs
     several times at once under one name: plugin_api._load_api has overlapping runs share one load.
     upstream/test_profile_plugin_host.py checks they are all answered.
-  execute_code's tool calls: >-
-    Hermes calls pre_tool_call for each tool an execute_code script calls with no session_id, only
-    the task_id of the execute_code call (its RPC and its session kernel both pass it). work_tool
-    takes that call's chat from the task, so a Bot Chat's script keeps to its turn's steps (feature
-    map: "Bot workstreams"; upstream/test_code_steps.py). Without the task_id, or with another one,
-    the script's calls run as from an agent with no session, outside the coordinator's limits.
   dashboard websocket auth: >-
     hermes_cli.web_server_chat._ws_auth_ok and _ws_request_is_allowed sign in every plugin socket;
     without them the sockets fail closed.
@@ -447,71 +415,9 @@ notes:
     _managed_files_policy, and failing closed when HERMES_DASHBOARD_FILES_ROOT is set without
     either), and keeps out what _is_sensitive_path keeps out of
     Hermes' own file routes.
-  bot workstreams: >-
-    A bot's Bot Chat coordinating work sessions of its own (designs/bot-mode-coordinator, branch
-    bot-workstreams). work_broker drives the dashboard's session API in process, read from
-    sys.modules (so module_paths doesn't list it): tui_gateway.server.dispatch with the broker's
-    own transport for session.create (hidden, idempotency_key, profile; model, provider and
-    reasoning_effort for Edit Bot > Work's Workstream Model, Hermes' per-session override that
-    a resume keeps; new work sent to an idle workstream later puts it back on the setting with
-    config.set model "X --provider P --session" and confirm_expensive_model, then config.set
-    reasoning, or on the authority session.mutate operation model fenced by expected_revision
-    and expected_generation, with its confirm token, the same pick Pulse's chat route makes) and
-    prompt.submit, its
-    _methods with nothing bound for a session another client holds and for the hidden queued
-    work-update turn, and _sessions (session_key, profile_home, running, pending_title) to find
-    live sessions. upstream/test_bot_work.py runs it on the launch profile and a secondary one.
-    Where the gateway's own listener serves, it runs them on the session authority instead
-    (gateway_chats.session_api(), naming the bot's profile on every request, with liveness and
-    approvals read from resume snapshots and the authority's started counted as running), never
-    on the TUI registry a socket loads there; upstream/test_gateway_listener.py runs that leg.
-    After a restart, tui_gateway.turn_marker (read_turn_marker, marker_writer_state,
-    clear_turn_marker) retires Hermes' own re-run of a crash-killed workstream turn, so recovery
-    decides from the journal instead; without it a cut-off step could run twice. The turn stopper
-    a clean shutdown runs, _stop_turns_before_exit (in tui_gateway.session_reaper, for the SIGTERM
-    handler, and in tui_gateway.server, for _shutdown_sessions), is wrapped to mark the shutdown:
-    without it a clean restart's stopped workstream is taken for a user's stop and never recovered.
-    Where the gateway's listener runs the workstreams (its session authority), the gateway's own
-    stop() interrupts them instead, which GatewayRunner._stop_task (set by stop(), kept until the
-    process ends) says; the runner is kept from gateway.run_api._ACTIVE_RUNNER, which the gateway
-    clears before the last turn has unwound. A gateway process may never load the TUI stopper.
-    Don't Ask approvals in workstreams (Edit Bot > Work) call config.set with key=yolo and
-    scope=session on the workstream's live session before each turn: Hermes' per-session /yolo,
-    kept on the session row, never process-wide (the call always names a live session). Turning
-    it on fails quietly (Hermes keeps asking); turning it off stops the send and is retried, except
-    on a Hermes without config.set, where nothing was ever turned on.
-    A coding workstream's worktree (work_start worktree=true, M4) is Hermes' own subagent
-    worktree: agent.subagents.worktree's (tools.subagent_worktree before v0.23.6) resolve_repo_root,
-    local_backend_active,
-    create_subagent_worktree and finalize_subagent_worktree (prune=False to look, prune=True only
-    for an empty one). Without them work_start refuses worktree=true and starts nothing.
-  bot workstreams that say how they end: >-
-    The new way of working (Edit Bot > Work, off unless turned on; feature map: "Bot workstreams"). work_runtime
-    keeps a workstream's wait on its own background job and, when Hermes' notice of that job never arrives,
-    asks the gateway to send it again: gateway.run_notifications.completion_event_scope_or_refuse for the
-    chat's own scope, gateway.session_authorities.active_authority to check it is this bot's,
-    gateway.session_finite.held_for_finite_turn to leave one a turn already holds, and
-    agent.completion_notices.rendering.format_process_notification for Hermes' own words. Without any of them
-    nothing is sent again: the Bot Chat is told the job needs checking. A job Hermes forgot before its watcher
-    looked (NousResearch/hermes-agent#156310) is known by its absence from the process registry's _running,
-    _finished and pending_watchers and from the gateway runner's _live_process_watchers, and its workstream goes
-    on with that said; without any of them it's never taken for lost. upstream/test_lost_notice.py runs the real
-    registry and watcher. After a restart, work is carried on once the gateway runner in gateway.run_api has its
-    _gateway_loop and is _running, since before that it refuses every message; a runner without them counts as
-    ready. upstream/test_restart_carry_on.py kills a real gateway and holds its start open. work_decision asks the bot's
-    conduit_work_watch helper which workstreams should hear about a finding, with
-    agent.auxiliary_client._resolve_task_provider_model and resolve_provider_client for a model picked from
-    Hermes' providers; without them that model is reported as unavailable and nothing is passed on by itself.
-    A picked chat model's client may be Hermes' own wrapper, with chat.completions.create alone:
-    upstream/test_decision_model.py asks the Codex and Anthropic ones and a plain one. Bedrock's
-    isn't asked there, and it ignores the timeout create() is given: a stalled one ends at AWS' own limit.
-  bot screen hold: >-
-    screen_lock.py reads tools.bot_desktop.placement.resolve() and runtime.published_env() to tell a
-    bot's own Bot Screen from the host's real desktop (feature map: "Bot Screen"). Both optional: without
-    them the hold falls back to the host's DISPLAY, so a rename only widens or narrows who shares a hold.
   cron reports in a Bot Chat: >-
     A cron job delivered to a Bot Chat just shows its report there unless it lets the bot act
-    (cron_bot_chat; feature map "Cron jobs delivered to a bot", branch bot-workstreams). The plugin
+    (cron_bot_chat; feature map "Cron jobs delivered to a bot"). The plugin
     replaces cron.scheduler_delivery._deliver_to_bot_chat in the process that runs the jobs (the
     delivery loop calls it by module name); a job that acts calls Hermes' own. A report finds the
     Bot Chat with tools.bot_live_delivery._bot_chat_tip and goes in through
@@ -577,9 +483,9 @@ notes:
     The plugin's capabilities route and its signed speech-server socket answer there (checked). The
     plugin's chat features find the authority's chats there (gateway_chats.py): the gateway is
     gateway.run_api._ACTIVE_RUNNER, a chat is authority.sessions[id] (all_authorities), its agent
-    the runner's resident one (Predictions, which answer only while the gateway holds that agent),
+    the runner's resident one (side questions, which answer only while the gateway holds that agent),
     and turn-surface keeps Conduit's report by session id.
-    Watch jobs, a Watch call's Local Live chat and Pulse's turns drive their own chats through a
+    Watch jobs, a Watch call's Local Live chat and a voice call's hidden turn drive their own chats through a
     gateway.session_controls.AuthorityConnection of their own on the gateway's loop
     (runner._gateway_loop), translating the TUI gateway's shapes both ways (approval.settled reads
     as approval.cancelled). Each is checked with listener_driver/'s test-only routes.
@@ -590,12 +496,11 @@ notes:
     (gateway run --idle-exit --sessions-only), and the chats are the session authorities' there,
     not the dashboard's TUI gateway. The dashboard gate makes the socket host-scoped but bound to
     the launch home, so a request for a secondary profile's chat must name that profile (the
-    profile param on session.create and every later verb, as Conduit and work_broker._dispatch do);
+    profile param on session.create and every later verb, as Conduit and session_broker._dispatch do);
     without it the launch authority answers permission_denied field=subscription detail=resume
-    required. The plugin's turn-side features run in that gateway on gateway_chats' authority path
-    (upstream/test_bot_work.py runs the workstreams and the watch this way). The dashboard-side
-    routes that read or drive a chat (core.follows_chats: Predictions, side questions, the turn
-    surface, the Watch, the Work panel, a call's hand-off, Desktop views, takeover) are answered by
+    required. The plugin's turn-side features run in that gateway on gateway_chats' authority path. The dashboard-side
+    routes that read or drive a chat (core.follows_chats: side questions, the turn
+    surface, the Watch, a call's hand-off, Desktop views, takeover) are answered by
     that gateway's own listener, which mounts this dashboard too: core._forward_to_chats_gateway
     finds it as the relay does (web_server_session_relay._resolve_gateway, starting a sessions-only
     one when none runs), mints a native-http ticket for the launch home on its control socket
@@ -603,26 +508,14 @@ notes:
     with) and forwards the request (notifier#1394; upstream/test_chats_gateway.py checks it landed in
     the gateway). dashboard.sessions: legacy keeps the in-process path.
   hidden turns after a compaction: >-
-    Pulse's reports, briefs and follow-ups and a bot's wake are hidden turns (prompt.submit with
-    display_kind "hidden"; feature map "Pulse"). When Hermes compacts the chat during one,
+    Conduit's nudges and the plugin's own sends are hidden turns (prompt.submit with
+    display_kind "hidden"). When Hermes compacts the chat during one,
     agent.conversation_loop._should_skip_model_call_for_reference_handoff counts no display_kind
-    row as an ask and ends the turn on _HANDOFF_SKIP_FINAL_RESPONSE, which Pulse showed as its
-    report. compaction_skip wraps that check, reached by name through the module (the turn code
+    row as an ask and ends the turn on _HANDOFF_SKIP_FINAL_RESPONSE. compaction_skip wraps that check, reached by name through the module (the turn code
     imports it at call time), to let the turn's own hidden ask through, and reads both final
     responses so neither becomes a card or a push. upstream/test_compaction_skip.py checks
     Hermes' own verdict (a known failure until Hermes counts the ask) and runs a hidden turn that
     has to compact first on the canary.
-  a workstream's texts in memory: >-
-    Hermes hands its memory provider a turn with the author the turn came in with, none for a message
-    sent through session.submit, so a workstream's brief and follow-ups were kept as the user's
-    (notifier #1957). room_memory wraps MemoryManager.sync_all, on_session_end and on_pre_compress and
-    tells them by the outbox's exact texts. The user row's display_metadata (submission_id,
-    submission_ids for a batch), which gateway.session_display puts there and
-    agent.turn_context._stage_turn_user_message keeps on the live row, says when the user pasted one.
-    A steer's row (agent.prompt_builder.steer_user_row) names no sender, so only its words count.
-    The files Hermes puts after a message (agent.context_references) are measured by the length in
-    each one's first line, counted with agent.model_metadata.estimate_tokens_rough as Hermes does.
-    upstream/test_work_memory_provider.py runs Hermes' own turn code and manager against it.
   a compaction's kept rows: >-
     A context engine's compress() returns the rows it keeps and Hermes writes each dict as it came
     back (persistence.conversation.messages.NewMessage.from_live). LCM-X 0.30.4 dropped a kept row's
@@ -687,8 +580,8 @@ notes:
     samples Hermes' transcript pool (hermes_cli.web_routers.sessions._TRANSCRIPT_POOL, thread
     names transcript-read_N), where Hermes reads a page; the same test checks that name.
   hidden turns ending silent: >-
-    A bot's work update and the predictive nudge are hidden turns that tell the model to answer
-    exactly [SILENT] when the user has nothing to hear (feature map "Bot workstreams"). The gateway
+    Conduit's nudges are hidden turns that tell the model to answer exactly [SILENT] when the user
+    has nothing to hear. The gateway
     lets a bare marker through only on a machinery display kind or reply_expected=False
     (gateway.response_filters.silence_allowed), and posts its "needed a reply" warning otherwise
     (hermes-conduit#3697). hidden_silence wraps that rule, reached by name through the module (each
@@ -697,12 +590,6 @@ notes:
     and the gateway's check (GatewayConfigLoadersMixin._silence_allowed_for_source) with the guard on,
     and drives a hidden turn the model answers [SILENT] through the gateway's session authority with
     the plugin loaded, checking no warning row (gateway.run_turn._unexpected_silence_reply) is stored.
-    A turn of a workstream that Conduit started may end so too, unless the user wrote in it: hidden_silence
-    reads session_admissions (request_id, payload_json, transcript_mark) and the user rows since
-    (display_kind, display_metadata's model_only, active, compacted), each message as first saved: a copy a
-    compaction stores is told by message_uid, which upstream/test_carried_display.py and
-    test_joined_rows_drawn.py check, not by its time, kind or words. The last tests there steer a note of
-    Conduit's and a typed message into such a turn on the real gateway.
   helper models on hold: >-
     When a compaction summary runs into its host deadline, Hermes walks its fallbacks, each fails at
     once ("timed out at the host compression deadline after 0s") and agent.auxiliary_client.
@@ -754,16 +641,6 @@ notes:
     memory_scan.py answers False for the plugin's own folders and leaves every other to Hermes.
     upstream/test_memory_scan.py checks Hermes alone (a known failure while it parses the
     plugin) and with the plugin loaded (none of its modules parsed).
-  a workstream's own model: >-
-    work_models.py checks the model work_start names for one workstream (app issue 2788) with
-    Hermes' /model pipeline in the bot's profile: hermes_cli.inventory.load_picker_context for its
-    providers, hermes_cli.providers.resolve_provider_full to take a leading provider name apart,
-    hermes_cli.model_switch.switch_model (nothing saved) and
-    models_validate.static_model_provider_conflict, session.create's own gate, said before a row is
-    kept. hermes_cli.providers.is_aggregator (read by name) says the profile's provider is an
-    aggregator, where a vendor:model name stays whole as /model keeps it; without it the name is
-    split as before. Without them the name goes to session.create as given. upstream/test_bot_work.py's
-    test_a_model_the_bot_names_is_checked_as_hermes_model_command_checks_it holds it.
   a chat's model pick: >-
     dashboard/api/session_route.py wraps tui_gateway.server._runtime_model_config, reached by name
     through sys.modules (the split modules' functions are published onto the server and called
@@ -831,12 +708,6 @@ known_failures:
     upstream: agent/conversation_compression.py counts kept rows by its own compressor's _compaction_tail mark, so rows a context engine plugin keeps are archived and stored again by every compaction in place
     since: v1.1.0 (the oldest checked)
     workaround: carried_rows.py names the engine's kept rows in carried_messages
-  - test: test_hermes_tells_of_a_long_job_when_another_starts
-    signature: a finished job forgotten before its notice
-    issue: NousResearch/hermes-agent#156310
-    upstream: terminal_backends/process_registry.py _prune_if_needed counts a finished job's half hour from its start, so one that ran longer goes as soon as any chat starts another, and a watcher that hadn't looked yet ends without a notice
-    since: v1.1.0 (the oldest checked)
-    workaround: work_runtime.dropped sees that nothing is left to tell of the job, and its owner is told once
   - test: test_hermes_asks_a_plugins_rules_while_it_loads_again
     signature: no rule to ask during a reload
     issue: kaishi00/hermes-conduit-notifier#1982
@@ -1003,7 +874,7 @@ imports:
     required: ["warning_notifications_enabled"]
   hermes_cli:
     required: ["tools_config"]
-    optional: ["__version__", "_launchers", "active_sessions", "config", "kanban_db", "lifecycle", "plugin_catalog", "projects_db", "web_server_config", "web_server_session_relay"]
+    optional: ["_launchers", "active_sessions", "config", "kanban_db", "lifecycle", "plugin_catalog", "projects_db", "web_server_config", "web_server_session_relay"]
   hermes_cli.active_sessions:
     optional: ["_own_start_time"]
   hermes_cli.anon_auth:

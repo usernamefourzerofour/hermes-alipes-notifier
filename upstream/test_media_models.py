@@ -7,7 +7,7 @@ reads. These check that a pick through the plugin reaches the backend: the
 model its own resolution returns, in the profile named.
 
 The file's name sorts after the modules that start a dashboard of their own
-(test_bot_work, test_compaction_skip, test_cron_bot_chat): Hermes 0.23.4
+(test_compaction_skip, test_cron_bot_chat): Hermes 0.23.4
 refuses a second dashboard while the shared one here is running."""
 
 from __future__ import annotations

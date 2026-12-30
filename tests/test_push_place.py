@@ -100,10 +100,6 @@ def test_a_place_that_cant_be_read_is_none(monkeypatch):
     assert push_place.place("cron_daily_20261129_080000") == ""
 
 
-def _work(store, title, session):
-    return store.add("workstream", title=title, coordinator="bot-chat")
-
-
 @pytest.fixture
 def chat_store(tmp_path, monkeypatch):
     monkeypatch.setattr(push_place.session_titles, "_home", lambda: tmp_path)

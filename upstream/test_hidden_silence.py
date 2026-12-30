@@ -18,25 +18,19 @@ chat on the gateway's session authority, with the plugin loaded, a hidden
 ``prompt.submit`` the fake model answers with ``[SILENT]``, and no warning row
 after it, which pins that a client's hidden turn reaches the rule with
 ``reply_expected`` unset (notifier#1231). The same chat then takes a typed
-message, which keeps the warning, and a workstream's turns that another
-message joins while they run: one of Conduit's changes nothing, the user's
-keeps the warning too, a note after it or not.
+message, which keeps the warning.
 """
 
 from __future__ import annotations
 
-import asyncio
 import importlib.util
 import json
 import sys
-import urllib.parse
 from types import SimpleNamespace
 from typing import Any
 
-import pytest
-
 from conftest import ROOT
-from test_gateway_listener import DRIVER, SILENT_ASK, _create, _FakeModel, _resume, _submit
+from test_gateway_listener import SILENT_ASK, _create, _FakeModel, _resume, _submit
 from test_gateway_listener import listener  # noqa: F401 (the gateway, with the plugin, as a fixture)
 
 
@@ -118,29 +112,3 @@ def test_a_typed_message_answered_silent_keeps_hermes_warning(listener: Any) -> 
         return await sock.event(sid, "message.complete", timeout=120)
 
     assert _unexpected_silence_reply() in json.dumps(listener.run(script), ensure_ascii=False)
-
-
-COORDINATED = "Bot, who coordinates this work, passes on:\n"
-
-
-@pytest.mark.parametrize("joins,typed,warns", [(True, False, False), (False, True, True), (True, True, True)])
-def test_a_message_joining_a_workstreams_turn(listener: Any, joins: bool, typed: bool, warns: bool) -> None:  # noqa: F811
-    from gateway.run_turn import _unexpected_silence_reply
-
-    async def script(sock: Any) -> Any:
-        sid = (await sock.result("session.create", _create()))["session_id"]
-        query = urllib.parse.urlencode({"session": sid, "opening": f"{COORDINATED}RUN the job",
-                                        "joins": f"{COORDINATED}{SILENT_ASK} the lab moved" if joins else "",
-                                        "typed": f"{SILENT_ASK} what now?" if typed else ""})
-        status, out = await asyncio.to_thread(listener.plugin_call, f"quiet-turn?{query}", None, DRIVER, 180)
-        assert status == 200 and out["steered"] == ["steered"] * (joins + typed) and out["answered"] is True, out
-        ended = await sock.event(sid, "message.complete", timeout=120)
-        full = await sock.result("session.resume", _resume(sid, omit_messages=False))
-        return ended, full["messages"]
-
-    ended, messages = listener.run(script)
-    said = json.dumps(messages, ensure_ascii=False)
-    assert ("the lab moved" in said) is joins and ("what now?" in said) is typed, messages
-    replies = [(m.get("text") or m.get("content") or "").strip() for m in messages if m.get("role") == "assistant"]
-    assert replies and replies[-1] in ("", "[SILENT]"), replies  # the model did answer with only the marker
-    assert (_unexpected_silence_reply() in json.dumps(ended, ensure_ascii=False)) is warns, ended
