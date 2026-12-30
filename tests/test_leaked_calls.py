@@ -190,33 +190,8 @@ def test_a_written_out_call_shows_nothing_on_a_hermes_without_dispatch(monkeypat
     assert plugin._shown_in_place({"title": "Dinner", "cards": [MAP]}, "s1", "").startswith("**"), "its Markdown"
 
 
-def test_a_review_that_does_not_show_leaves_what_the_call_wrote(monkeypatch):
-    plugin = _plugin()
-    from conduit_push import show_tool, work_tool
-    monkeypatch.setattr(work_tool, "review_naming", lambda session_id, text: "W1")
-    _hermes(monkeypatch, plugin)
-    monkeypatch.setattr(show_tool, "handle", lambda *a, **k: json.dumps({"ok": False, "error": "no_such"}))
-    assert plugin._shown_in_place({"title": "T", "markdown": "The concepts"}, "s1", "") == "The concepts"
-
-
 def test_a_room_reply_is_left_as_it_is(monkeypatch):
     plugin = _plugin()
     monkeypatch.setattr(plugin, "_is_child", lambda session_id: False)
     monkeypatch.setattr(plugin, "_is_room_turn", lambda session_id: True)
     assert plugin._rescued_shows("Here." + REVIEW_XML, "room-s") is None
-
-
-def test_a_rescued_board_is_kept_for_the_coordinator(tmp_path, monkeypatch):
-    plugin = _plugin()
-    from conduit_push import show_tool, work_tool
-    answer = json.dumps({"ok": True, "cards": [MAP]})
-    _hermes(monkeypatch, plugin)
-    monkeypatch.setattr(plugin, "get_hermes_home", lambda: tmp_path)
-    monkeypatch.setattr(plugin, "_is_child", lambda session_id: False)
-    monkeypatch.setattr(show_tool, "handle", lambda *a, **k: answer)
-    monkeypatch.setattr(plugin, "_keep_line_board", lambda board: "cb-0123456789ab")
-    kept = []
-    monkeypatch.setattr(work_tool, "card_shown", lambda *a: kept.append(a))
-    out = plugin._shown_in_place({"title": "Dinner", "cards": [MAP]}, "work-s", "")
-    assert out == '::conduit-board{id="cb-0123456789ab"}'
-    assert kept == [("work-s", "conduit_show", {"title": "Dinner", "cards": [MAP]}, answer)]

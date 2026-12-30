@@ -10,7 +10,6 @@ import os
 import socket
 import sqlite3
 import subprocess
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -54,34 +53,6 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
              "(pushes already on their way then show generic text). The current key keeps working until Conduit "
              "next connects to this dashboard; `hermes conduit-push unpair` cuts it off now",
     )
-    work = commands.add_parser("work", help="Bot workstreams: this bot's Bot Chat coordinates work sessions of its own "
-                                            "(on, off, status)")
-    work.add_argument("work_action", choices=["on", "off", "status"])
-    work.add_argument("--policy", choices=["lookups", "open", "strict"], default=None,
-                      help="for on: what the coordinator does itself: quick things, any tool for a few steps a "
-                           "turn (lookups, the default), everything (open), or only coordinating (strict)")
-    work.add_argument("--max-running", type=int, default=None, help="for on: workstreams running at once (default 4)")
-    work.add_argument("--after-restart", choices=["continue", "ask"], default=None,
-                      help="for on: a workstream a restart cut off with nothing uncertain in flight is continued "
-                           "once (continue, the default) or left for the coordinator to ask about (ask)")
-    work.add_argument("--approvals", choices=["chats", "ask", "off"], default=None,
-                      help="for on: what the bot's workstreams ask approval for: as its chats do in Hermes (chats, "
-                           "the default), the user's own go-ahead before a step that can't be undone (ask), or "
-                           "nothing (off)")
-    work.add_argument("--coordination", choices=["off", "ask", "auto"], default=None,
-                      help="for on: how the Bot Chat keeps its workstreams working together in the turns it "
-                           "starts itself: it asks you before it starts, stops or redirects work (ask, the "
-                           "default), does those on its own (auto), or only passes reports on (off)")
-    scope = work.add_mutually_exclusive_group()
-    scope.add_argument("--default", dest="host_default", action="store_true",
-                       help="this host's default instead of this bot's: every bot that never picked a setting, "
-                            "new profiles included, starts on it (a bot's own setting still wins)")
-    scope.add_argument("--all", dest="every_bot", action="store_true",
-                       help="this host's default, and every bot's own setting too")
-    work.add_argument("--model", default=None, metavar="[PROVIDER:]MODEL",
-                      help="for on: the model new workstreams start on (and new work sent to an older one), like anthropic:claude-sonnet-5-5; the "
-                           "first colon ends the provider, so a model with one of its own is ollama:qwen3:8b "
-                           "(\"bot\": the model its Bot Chat is on, the default)")
     pulse = commands.add_parser("pulse", help="Pulse, the proactivity experiment: on, off, status, probe, report, home, outcomes, memory, followups, "
                                                  "cards, rate, done, learned, nudge, budget, candidates, note, quiet, night, "
                                                  "dates, ahead, inbox, look, where, private, claims, spots, picks")
@@ -457,8 +428,6 @@ def dispatch(args: argparse.Namespace) -> int:
         return 0
     if action == "pulse":
         return _pulse(args)
-    if action == "work":
-        return _work(args)
     if action == "prefs":
         return _prefs(args)
     if action == "rooms":
@@ -491,165 +460,6 @@ def _pulse_model_line(pulse: Any, pulse_store: Any, home: Path, chat_id: str) ->
         return f"Model: {turns}, for its turns, memory, report lists and follow-up checks"
     return (f"Model: {turns}, for its turns; memory, report lists and follow-up checks run on {named(slot)}, "
             "Hermes's \"Pulse memory\" model")
-
-
-def _work(args: argparse.Namespace) -> int:
-    from hermes_constants import get_hermes_home
-
-    from . import work_store
-
-    home = Path(get_hermes_home())
-    action = args.work_action
-    if not work_store.WORKSTREAMS:
-        print("Bot workstreams: this plugin has none. Every bot works in its own chat."
-              + (" Nothing changed." if action != "status" else ""))
-        return 2 if action == "on" else 0
-    try:
-        if getattr(args, "host_default", False) or getattr(args, "every_bot", False):
-            code = _work_host(home, args, action)
-        elif action == "status" and not work_store.exists(home):
-            # Said without leaving a registry behind.
-            mode = work_store.default_policy(home)
-            by = "this host's default" if work_store.host_default_policy(home) else "on by default"
-            if mode == "off":
-                print(f"Bot workstreams: off ({by}). `hermes conduit-push work on` turns them on for this bot.")
-            else:
-                print(f"Bot workstreams: {mode} ({by}; the coordinator {_POLICY_LINES.get(mode, 'only coordinates')}; "
-                      f"up to {work_store.DEFAULT_MAX_RUNNING} running at once). No work yet. "
-                      "`hermes conduit-push work off` turns them off for this bot.")
-            code = 0
-        else:
-            code = _work_on_registry(work_store.Store(home), args, action)
-        # Flushed here, where a reader that left raises inside this guard
-        # rather than at the interpreter's exit.
-        sys.stdout.flush()
-        return code
-    except BrokenPipeError:
-        # Piped into head: the reader left, and nothing more is printed.
-        null = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(null, sys.stdout.fileno())
-        os.close(null)
-        return 0
-    except Exception as error:  # noqa: BLE001 — a registry that can't be read, said in a line
-        print(f"Bot workstreams: couldn't read this bot's registry ({type(error).__name__}: {error}).")
-        return 1
-
-
-# What --default and --all leave alone: a bot's own settings beyond on and off.
-_PER_BOT_OPTIONS = ("max_running", "after_restart", "approvals", "coordination", "model")
-
-
-def _work_host(home: Path, args: argparse.Namespace, action: str) -> int:
-    """`work on|off|status --default` (this host's default, for every bot
-    that never picked a setting, new profiles included) and `--all` (that,
-    and every bot's own setting), notifier#1251."""
-    from . import work_store
-
-    if any(getattr(args, name, None) not in (None, "") for name in _PER_BOT_OPTIONS):
-        print("Bot workstreams: --default and --all set whether workstreams are on (and --policy); set the rest "
-              "for each bot. Nothing changed.")
-        return 2
-    if action != "status":
-        current = work_store.host_default_policy(home)
-        # `on` keeps a host default that's already on, as a bot's own `on` does.
-        mode = "off" if action == "off" else (
-            args.policy or (current if current not in (None, "off") else work_store.DEFAULT_POLICY))
-        work_store.set_host_default_policy(home, mode)
-        if getattr(args, "every_bot", False):
-            changed = []
-            for bot in _bot_homes(work_store.host_root(home)):
-                if work_store.exists(bot):
-                    work_store.Store(bot).set_policy(mode)
-                    changed.append(bot.name if bot.parent.name == "profiles" else "default")
-            print(f"Bot workstreams: {mode} for every bot that had its own setting "
-                  f"({', '.join(changed) if changed else 'none had one'}).")
-    mode = work_store.host_default_policy(home)
-    if mode is None:
-        print(f"This host's default for bot workstreams: none set, so a bot that never picked runs "
-              f"{work_store.DEFAULT_POLICY} (on). `hermes conduit-push work off --default` changes that.")
-    else:
-        print(f"This host's default for bot workstreams: {mode}. Every bot that never picked a setting, new "
-              "profiles included, runs it; a bot's own setting still wins (`--all` sets those too).")
-    return 0
-
-
-def _bot_homes(root: Path) -> list[Path]:
-    """The root home and each profile under it."""
-    found = [root]
-    try:
-        found += sorted(path for path in (root / "profiles").iterdir() if path.is_dir())
-    except OSError:
-        pass
-    return found
-
-
-OWN_MODEL = "the model its Bot Chat is on"
-
-
-def _workstream_model_line(picked: dict) -> str:
-    """The Workstream Model as `work` says it: the model, or the bot's own, with its reasoning level."""
-    effort = picked.get("reasoning_effort")
-    return (picked.get("model") or OWN_MODEL) + (f" at {effort} reasoning" if effort else "")
-# What each setting has the coordinator do itself, as `work` says it.
-_POLICY_LINES = {"lookups": "does quick things itself and hands longer work on",
-                 "open": "does everything itself and starts work only when it's long"}
-
-
-def _work_on_registry(store: Any, args: argparse.Namespace, action: str) -> int:
-    from . import work_store
-
-    picked = (getattr(args, "model", None) or "").strip()
-    # The first colon ends the provider, so a model whose own name has one
-    # (qwen3:8b) is named with its provider (ollama:qwen3:8b).
-    provider, _, model = picked.partition(":") if ":" in picked else ("", "", picked)
-    chosen = {"model": model.strip(), "provider": provider.strip()}
-    if picked and picked.lower() != "bot" and not work_store.model_pick_ok(chosen):
-        print("Bot workstreams: --model takes [provider:]model, like anthropic:claude-sonnet-5-5, "
-              "or bot for the model its Bot Chat is on. Nothing changed.")
-        return 2
-    if action == "on":
-        store.set_policy(args.policy or (store.policy() if store.policy() != "off" else work_store.DEFAULT_POLICY))
-        if args.max_running is not None:
-            store.set_max_running(args.max_running)
-        if getattr(args, "after_restart", None):
-            store.set_after_restart(args.after_restart)
-        if getattr(args, "approvals", None):
-            store.set_workstream_approvals(args.approvals)
-            # As Edit Bot > Work does: approvals back on reach the running
-            # workstreams now, not only with their next send.
-            try:
-                from . import work_tool
-                work_tool.end_bypasses(store.home)
-            except Exception:  # noqa: BLE001 — each workstream's next send turns it back first
-                pass
-        if picked:
-            store.set_workstream_model(None if picked.lower() == "bot" else chosen)
-        if getattr(args, "coordination", None):
-            store.set_coordination(args.coordination)
-    elif action == "off":
-        store.set_policy("off")
-    mode = store.policy()
-    print(f"Bot workstreams: {mode if mode != 'off' else 'off'}"
-          + (f" (the coordinator {_POLICY_LINES.get(mode, 'only coordinates')}; "
-             f"up to {store.max_running()} running at once; after a restart, safe work is "
-             f"{'continued' if store.after_restart() == 'continue' else 'left to ask about'}; workstream "
-             f"approvals: {store.workstream_approvals()}; workstream model: "
-             f"{_workstream_model_line(store.workstream_model())}; coordination: {store.coordination()})"
-             if mode != "off" else ""))
-    if action == "status" and mode != "off" and store.coordination() != "off":
-        from . import work_watch
-
-        day = work_watch.metrics(store, time.time() - 24 * 3600.0)
-        print(f"  coordination, last 24 h: the watch read {day['watch_reads']} time(s) ({day['watch_tokens']} tokens) "
-              f"and flagged {day['flags']} ({day['flags_held']} kept without a turn); {day['hidden_turns']} work "
-              f"update turn(s); {day['sent']} message(s) sent to workstreams ({day['sent_own']} on its own): "
-              f"{day['delivered']} in their chats, {day['waiting']} not yet, {day['not_arrived']} didn't arrive")
-    if action == "status":
-        for work in store.list(include_closed=False, limit=20):
-            print(f"  {work.ref}  {work.status:<11} {_printable(work.title)}")
-    if action in ("on", "off"):
-        print("Takes effect on the bot's next turn. Its Bot Chat is the coordinator.")
-    return 0
 
 
 def _pulse(args: argparse.Namespace) -> int:

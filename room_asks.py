@@ -124,16 +124,14 @@ def handle(args: Any, *, session_id: Any = None, is_child: Callable[[Any], bool]
            room_turn: Optional[Callable[[str], Any]] = None, choices: Optional[Callable[[Any], Any]] = None,
            room_name: Callable[[str], str] = _room_name, store: Optional[PresentStore] = None,
            push: Optional[Callable[[dict], None]] = None, profile: str = "default",
-           sleep: Callable[[float], None] = time.sleep, monotonic: Callable[[], float] = time.monotonic,
-           wake: Optional[Callable[[str, Any], None]] = None) -> str:
+           sleep: Callable[[float], None] = time.sleep, monotonic: Callable[[], float] = time.monotonic) -> str:
     try:
         session = session_id.strip() if isinstance(session_id, str) else ""
         return _answer(**_handle(
             args if isinstance(args, dict) else {}, session, is_child,
             room_turn or (lambda sid: room_rules.room_turn(sid, get_hermes_home())),
             choices or (lambda turn: room_rules.choices_for(turn, get_hermes_home())), room_name,
-            store or PresentStore(get_hermes_home()), push or client.enqueue, profile, sleep, monotonic,
-            wake or _wake_on_answer))
+            store or PresentStore(get_hermes_home()), push or client.enqueue, profile, sleep, monotonic))
     except Exception:  # noqa: BLE001 — a tool must never raise
         logger.warning("conduit_ask_owner failed", exc_info=True)
         return _answer(ok=False, error="unavailable", note=UNAVAILABLE)
@@ -142,7 +140,7 @@ def handle(args: Any, *, session_id: Any = None, is_child: Callable[[Any], bool]
 def _handle(args: dict[str, Any], session: str, is_child: Callable[[Any], bool], room_turn: Callable[[str], Any],
             choices: Callable[[Any], Any], room_name: Callable[[str], str], store: PresentStore,
             push: Callable[[dict], None], profile: str, sleep: Callable[[float], None],
-            monotonic: Callable[[], float], wake: Callable[[str, Any], None]) -> dict[str, Any]:
+            monotonic: Callable[[], float]) -> dict[str, Any]:
     if is_child(session):
         return {"ok": False, "error": "subagent",
                 "note": "Only the room's own turn can ask your owner. Report back; the main agent can ask."}
@@ -189,20 +187,7 @@ def _handle(args: dict[str, Any], session: str, is_child: Callable[[Any], bool],
             prompt = {**prompt, "preview": share}
     if prompt["status"] != "waiting":
         _given(session, prompt["id"])
-    else:
-        try:
-            wake(prompt["id"], turn)
-        except Exception:  # noqa: BLE001 — the answer still reaches the room's next turn
-            logger.warning("conduit_push: couldn't watch a room's ask for its answer", exc_info=True)
     return {"ok": True, **_with_note(prompt)}
-
-
-def _wake_on_answer(prompt_id: str, turn: Any) -> None:
-    """Once the owner answers an ask the tool stopped waiting for, the agent's turn in the room starts with it."""
-    from . import work_tool
-
-    work_tool.watch_share_ask(get_hermes_home(), prompt_id, room_id=turn.room_id, session_id=turn.session_id,
-                              side=turn.side)
 
 
 def _wait(store: PresentStore, prompt: dict[str, Any], sleep: Callable[[float], None],

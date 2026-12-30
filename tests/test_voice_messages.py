@@ -29,7 +29,7 @@ voice = api.voice_messages
 
 
 class FakeBroker:
-    """Stands in for work_broker's module: what went into which chat."""
+    """Stands in for session_broker's module: what went into which chat."""
 
     WAKE_SENT = frozenset({"", "queued", "streaming", "accepted", "started"})
 
@@ -82,7 +82,7 @@ def broker(monkeypatch, tmp_path):
     monkeypatch.setattr(api.core, "_profile_scope", lambda _profile: contextlib.nullcontext())
     fake = FakeBroker()
     own = api.core._plugin_package_module
-    monkeypatch.setattr(api.core, "_plugin_package_module", lambda name: fake if name == "work_broker" else own(name))
+    monkeypatch.setattr(api.core, "_plugin_package_module", lambda name: fake if name == "session_broker" else own(name))
     voice._messages.clear()
     voice._last.clear()
     monkeypatch.setattr(voice, "_limiter", api.core._MintLimiter(1000, 60.0))

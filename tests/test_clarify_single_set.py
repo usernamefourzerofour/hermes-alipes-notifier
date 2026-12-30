@@ -290,8 +290,6 @@ def hook_path(monkeypatch, tmp_path):
     monkeypatch.setattr(plugin, "_later", lambda delay, work: None)
     monkeypatch.setattr(plugin, "enqueue", sent.append)
     monkeypatch.setattr(plugin, "_room_tool_block", lambda kwargs: None)
-    monkeypatch.setattr(plugin, "_work_tool_block", lambda kwargs: None)
-    monkeypatch.setattr(plugin, "_screen_block", lambda kwargs: None)
     monkeypatch.setattr(plugin, "_is_child", lambda session_id: False)
     monkeypatch.setattr(plugin.pulse, "pre_tool_call", lambda *args, **kwargs: None)
     return sent

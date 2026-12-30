@@ -394,8 +394,8 @@ def test_a_store_from_before_starts_without_the_permission_and_an_older_plugin_s
 # --- Who gets the tool ---------------------------------------------------------------------------------
 
 
-def test_rooms_and_their_work_never_get_the_tool():
-    assert NAME in plugin.room_rules.NEVER and NAME in plugin.work_tool.LINKED_WORKER_NEVER
+def test_rooms_never_get_the_tool():
+    assert NAME in plugin.room_rules.NEVER
     assert NAME not in plugin.guest_rules.GUEST_CONDUIT_TOOLS
 
 

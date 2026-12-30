@@ -61,8 +61,6 @@ watch_paths:
   # paints the reaction live through tools.desktop_ui.emit.
   - tools/react_to_message_tool.py
   - tools/desktop_ui.py
-  # room_work posts a room workstream's report with deliver_to_room (loaded with importlib).
-  - cron/scheduler_delivery_room.py
   - website/docs/user-guide/features/plugins.md
   - website/docs/user-guide/features/extending-the-dashboard.md
   # session_route.py wraps tui_gateway.server._runtime_model_config through sys.modules,
@@ -290,11 +288,6 @@ notes:
     platforms.webhook.extra.routes, webhook_subscriptions.json with mcp_event blocks) by their profile.
     upstream/test_event_routes_webhook.py posts a signed delivery to the real WebhookAdapter. A hook
     order change or a moved subscriptions file would lose a webhook event's type and link, or list no routes.
-  hand-off titles: >-
-    work_tool._model_title names a workstream the plugin starts for a Bot Chat turn's rest with
-    agent.title_generator.generate_title(text, timeout=8), the ask and the steps taken, before it starts
-    (desktop issue 1071). A change to that function or its timeout keyword titles hand-offs from the ask's
-    first words again, never a hand-off refused.
   context baseline: >-
     context_baseline.py measures a new chat's context before its first message (the composer's context
     ring, feature map: "Context ring before the first message"): `hermes prompt-size --json` run for the
@@ -304,8 +297,7 @@ notes:
     leaves the ring at 0% before the first message, never a chat broken.
   push place: >-
     push_place.py says where a push's chat lives, for the line Conduit puts in its title: a cron run's job
-    name (cron.jobs.get_job(job)["name"]), else the workstreams a Bot Chat's answer to a work update names
-    (the refs in the update's "- W3" lines, noted at pre_llm_call), else the chat's project, from the session row's cwd and
+    name (cron.jobs.get_job(job)["name"]), else the chat's project, from the session row's cwd and
     git_repo_root and the profile's projects.db (hermes_cli.projects_db.connect_closing and project_for_path,
     only when the file is there), else the git root's folder name, as the project tree's automatic projects
     label it (feature map: "Notifications"). A change to those names or the row's columns leaves pushes
@@ -1197,12 +1189,9 @@ imports:
   agent:
     optional: ["background_review"]
   agent.auxiliary_client:
-    required: ["_resolve_task_provider_model", "resolve_provider_client"]
     optional: ["scoped_runtime_main"]
   agent.background_review:
     optional: ["finish_background_review_run"]
-  agent.completion_notices.rendering:
-    required: ["format_process_notification"]
   agent.delegation_context:
     optional: ["is_delegated_child_context"]
   agent.memory_manager:
@@ -1222,12 +1211,6 @@ imports:
     optional: ["session_source_for"]
   agent.side_question:
     optional: ["answer_side_question"]
-  agent.subagents:
-    optional: ["worktree"]
-  agent.subagents.registry:
-    optional: ["interrupt_subagent"]
-  agent.title_generator:
-    optional: ["generate_title"]
   agent.web_search_registry:
     optional: ["get_active_search_provider"]
   approval:
@@ -1264,16 +1247,11 @@ imports:
     optional: ["DEFAULT_GATEWAY_RESTART_AFTER_TURN_TIMEOUT", "parse_restart_after_turn_timeout"]
   gateway.run:
     required: ["_redact_approval_command"]
-  gateway.run_notifications:
-    required: ["completion_event_scope_or_refuse"]
-  gateway.session_authorities:
-    required: ["active_authority"]
   gateway.session_contract:
     optional: ["SessionRef"]
   gateway.session_controls:
     required: ["AuthorityConnection"]
   gateway.session_finite:
-    required: ["held_for_finite_turn"]
     optional: ["finite_turn_required"]
   gateway.session_managed_worker:
     optional: ["managed_policy"]
@@ -1287,7 +1265,7 @@ imports:
     required: ["warning_notifications_enabled"]
   hermes_cli:
     required: ["tools_config"]
-    optional: ["__version__", "_launchers", "active_sessions", "config", "kanban_db", "lifecycle", "plugin_catalog", "projects_db", "providers", "web_server_config", "web_server_session_relay"]
+    optional: ["__version__", "_launchers", "active_sessions", "config", "kanban_db", "lifecycle", "plugin_catalog", "projects_db", "web_server_config", "web_server_session_relay"]
   hermes_cli._launchers:
     optional: ["runtime_command"]
   hermes_cli.active_sessions:
@@ -1323,16 +1301,10 @@ imports:
     optional: ["start_detached_replacement"]
   hermes_cli.install_identity:
     optional: ["get_install_id"]
-  hermes_cli.inventory:
-    optional: ["load_picker_context"]
   hermes_cli.managed_scope:
     optional: ["is_key_managed"]
   hermes_cli.mcp_startup:
     optional: ["ensure_mcp_discovery_before_agent_build"]
-  hermes_cli.model_switch:
-    optional: ["switch_model"]
-  hermes_cli.models_validate:
-    optional: ["static_model_provider_conflict"]
   hermes_cli.plugins:
     required: ["invoke_hook"]
     optional: ["VALID_HOOKS"]
@@ -1343,8 +1315,6 @@ imports:
   hermes_cli.profiles:
     required: ["get_profile_dir"]
     optional: ["get_active_profile_name", "list_profile_names"]
-  hermes_cli.providers:
-    optional: ["resolve_provider_full"]
   hermes_cli.tools_config:
     required: ["_get_platform_tools"]
     optional: ["_get_plugin_toolset_keys"]
@@ -1388,7 +1358,7 @@ imports:
   sqlite_support:
     optional: ["apply_wal_with_fallback"]
   tools:
-    optional: ["cronjob_consent", "mcp_tool", "subagent_worktree", "toolsets", "voice_live"]
+    optional: ["cronjob_consent", "mcp_tool", "toolsets", "voice_live"]
   tools.approval:
     required: ["list_gateway_approvals", "resolve_gateway_approval"]
     optional: ["_get_approval_timeout"]
@@ -1396,8 +1366,6 @@ imports:
     optional: ["_get_approval_timeout"]
   tools.approval_prompt:
     optional: ["request_elicitation_consent"]
-  tools.bot_desktop:
-    optional: ["placement", "runtime"]
   tools.bot_live_delivery:
     required: ["_bot_chat_tip"]
     optional: ["*"]
@@ -1412,8 +1380,6 @@ imports:
     optional: ["is_interrupted"]
   tools.cronjob_tools:
     optional: ["*"]
-  tools.delegate_tool_registry:
-    optional: ["interrupt_subagent"]
   tools.interrupt:
     optional: ["is_interrupted"]
   tools.mcp_tool_schema:
@@ -1446,15 +1412,12 @@ imports:
     optional: ["*"]
   tui_gateway:
     optional: ["turn_marker"]
-  tui_gateway.turn_marker:
-    optional: ["clear_turn_marker", "marker_writer_state", "read_turn_marker"]
 
 # Where those modules live upstream (a .py file or a package).
 module_paths:
   - agent
   - agent/auxiliary_client
   - agent/background_review
-  - agent/completion_notices/rendering
   - agent/delegation_context
   - agent/memory_manager
   - agent/memory_provider
@@ -1464,9 +1427,6 @@ module_paths:
   - agent/redact
   - agent/session_source
   - agent/side_question
-  - agent/subagents
-  - agent/subagents/registry
-  - agent/title_generator
   - agent/web_search_registry
   - approval
   - approval/clarify_gateway
@@ -1484,8 +1444,6 @@ module_paths:
   - gateway/response_filters
   - gateway/restart
   - gateway/run
-  - gateway/run_notifications
-  - gateway/session_authorities
   - gateway/session_contract
   - gateway/session_controls
   - gateway/session_finite
@@ -1512,16 +1470,12 @@ module_paths:
   - hermes_cli/gateway_runtime
   - hermes_cli/gateway_runtime_start
   - hermes_cli/install_identity
-  - hermes_cli/inventory
   - hermes_cli/managed_scope
   - hermes_cli/mcp_startup
-  - hermes_cli/model_switch
-  - hermes_cli/models_validate
   - hermes_cli/plugins
   - hermes_cli/plugins_cmd
   - hermes_cli/plugins_cmd_catalog
   - hermes_cli/profiles
-  - hermes_cli/providers
   - hermes_cli/tools_config
   - hermes_cli/update_cmd_drain_report
   - hermes_cli/web_routers
@@ -1546,14 +1500,12 @@ module_paths:
   - tools/approval
   - tools/approval_context
   - tools/approval_prompt
-  - tools/bot_desktop
   - tools/bot_live_delivery
   - tools/calls
   - tools/clarify_gateway
   - tools/clarify_tool
   - tools/context
   - tools/cronjob_tools
-  - tools/delegate_tool_registry
   - tools/interrupt
   - tools/mcp_tool_schema
   - tools/mcp_tool_scope
@@ -1569,7 +1521,6 @@ module_paths:
   - tools/xai_http
   - toolsets
   - tui_gateway
-  - tui_gateway/turn_marker
 
 # The plugin's routes under /api/plugins/conduit_push/, from dashboard/.
 routes:
@@ -1628,11 +1579,6 @@ routes:
   - GET /dictation/vocabulary
   - PUT /dictation/vocabulary
   - POST /dictation/vocabulary/edits
-  - GET /directory/holds
-  - POST /directory/holds/remove
-  - POST /directory/holds/visibility
-  - GET /directory/policy
-  - POST /directory/policy
   - GET /e2e
   - POST /e2e
   - POST /e2e/rotate
@@ -1880,10 +1826,3 @@ routes:
   - GET /workspace/resolve
   - GET /workspace/search
   - POST /workspace/{action}
-  - GET /workstreams
-  - POST /workstreams/adopt
-  - POST /workstreams/call-ended
-  - GET /workstreams/settings
-  - POST /workstreams/settings
-  - POST /workstreams/test-model
-  - POST /workstreams/{ref}/{action}

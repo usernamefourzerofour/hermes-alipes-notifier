@@ -237,9 +237,6 @@ class _Store:
         # A held title raises TitleConflict, a ValueError, as the old class did.
         return self._handle.sessions.set_title(session_id, title)
 
-    def set_session_hidden(self, session_id: str, hidden: bool) -> bool:
-        return self._handle.sessions.set_hidden(session_id, hidden)
-
     def delete_session(self, session_id: str) -> bool:
         return bool(self._removed(self._handle.sessions.delete(session_id, media_root=self._media_root()),
                                   primary=session_id))

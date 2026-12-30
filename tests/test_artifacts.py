@@ -1136,18 +1136,6 @@ def test_hermes_summary_in_a_reply_delivers_nothing(tmp_path, monkeypatch):
     assert [(i["source"], i["path"]) for i in _list(conn)["items"]] == [("delivered", "/root/out/new.png")]
 
 
-def test_the_summary_header_is_one_pattern_everywhere():
-    # Pulse, the work coordination and the files list tell a context
-    # engine's summary by the same header, LCM-X's own
-    # (engine.py _LCM_SUMMARY_PART_HEADER_RE).
-    assert f'LCM_SUMMARY_HEADER = re.compile(r"{index.LCM_SUMMARY_HEADER.pattern}")' in (
-        ROOT / "work_coord.py").read_text(encoding="utf-8")
-    for header in ("[Recent Summary (d0, node 342)]\n", "[Session Arc Summary (d1, node 22)]\n",
-                   "[Durable Summary (d2, node 7)]\n", "[Depth-4 Summary (d4, node 9001)]\n"):
-        assert index.LCM_SUMMARY_HEADER.match(header)
-    assert not index.LCM_SUMMARY_HEADER.match("[Session Arc Summary quoted]\n")
-
-
 def test_a_folder_link_resolves_from_a_path_inside_it_and_says_its_a_folder(tmp_path, monkeypatch):
     # Desktop issue 686: a reply named `.agents/skills/link-para-skill/`, a
     # folder in the project the agent worked in, not in the chat's own
@@ -1170,7 +1158,6 @@ def test_a_folder_link_resolves_from_a_path_inside_it_and_says_its_a_folder(tmp_
         "ok": True, "path": str(skill / "SKILL.md"), "via": "chat", "isDirectory": False}
     # A folder that only shares the name's start isn't it.
     assert resolve("skills/link-para")["path"] is None
-
 
 
 class _SshShell:

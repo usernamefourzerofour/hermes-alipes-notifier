@@ -848,7 +848,7 @@ def _drop_chat_calls(db, chat_id: str) -> None:
 # reached the chat only when the live model chose to pass it on, so an answer
 # the agent was waiting for could end with the call. When such a call is
 # saved, what was said after its last hand-off goes to the chat as a hidden,
-# queued turn, the way a workstream's update does (work_broker.wake).
+# queued turn, through session_broker.wake.
 
 # The line the phone writes where the call sent words to a chat or started a
 # job ("Asked the chat: ... [Open chat](conduit://session/...)"), in any language.
@@ -996,7 +996,7 @@ _sleep = time.sleep
 
 
 def _hand_off_call(chat_id: str, lines: list, side_chat: Optional[str] = None) -> bool:
-    broker = core._plugin_package_module("work_broker")
+    broker = core._plugin_package_module("session_broker")
     status = broker.Broker(core._calls_home()).wake(chat_id, call_hand_off_text(lines, side_chat))
     if status not in broker.WAKE_SENT:
         logger.warning("Conduit voice: chat %s refused the words of %s (%s)", chat_id,
@@ -1585,17 +1585,6 @@ async def _voice_body(request: Request) -> Dict[str, Any]:
     return body
 
 
-def _call_left_chat(chat_id: str) -> None:
-    """A call kept with a chat was saved, so it's over: a Bot Chat's
-    workstreams the call started send their updates now (bot workstreams)."""
-    try:
-        tool = core._plugin_package_module("work_tool")
-        (tool.copy_for(core._calls_home()) or tool).call_ended(core._calls_home(), chat_id)
-    except Exception:  # noqa: BLE001 — the turns are stored; the hold ends on its own
-        logger.warning("Couldn't tell the bot's work a call ended; its held updates go when the hold runs "
-                       "out", exc_info=True)
-
-
 @router.post("/voice/sessions")
 @core.follows_chats
 async def post_voice_session(request: Request, response: Response, profile: Optional[str] = None) -> Dict[str, Any]:
@@ -1611,10 +1600,6 @@ async def post_voice_session(request: Request, response: Response, profile: Opti
         hand_off = saved.pop("_hand_off", None)
         if hand_off:
             _queue_call_hand_off(profile, hand_off)
-        if saved.get("chat_id"):
-            # Saved with its chat, so the call is over, a retry with nothing new included:
-            # an unnamed hold ends here; a named one (the app sent `call`) ends with its call-ended.
-            _call_left_chat(saved["chat_id"])
         return saved
 
     return {"ok": True, **(await _run_voice(profile, save, "save"))}

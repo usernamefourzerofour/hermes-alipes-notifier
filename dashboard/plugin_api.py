@@ -92,9 +92,6 @@ they run:
                           host, for the coding workspace's Browser tabs
     pages                 Pages: the HTML documents Hermes published with
                           conduit_page_publish, their versions and each page's data
-    workstreams           Bot workstreams: the Work panel, and Reply, Stop,
-                          Continue and Check first on a workstream, and
-                          the bot's work settings (Edit Bot > Work)
     waiting               Hermes is waiting on you: every chat with an
                           approval or a question waiting, and the bot's
                           workstreams that wait on the user, for the Needs
@@ -128,8 +125,6 @@ they run:
                           backend reads it
     plugin_catalog        The plugin catalog, built once through Hermes' own
                           functions and kept, with only the fields the apps read
-    directory             The bot directory: each bot's Holds list and the
-                          category policy table (who may discover what)
     desktop_plugins       The host's Hermes Desktop plugins, listed and read
                           for Conduit for desktop to run
     feeds                 Inbox feeds: the streams the user's scripts post

@@ -173,7 +173,7 @@ def _send(message: Dict[str, Any], words: str) -> Dict[str, Any]:
     """The message into its chat. A reply running takes the words alone where
     the chat's During a response adds or redirects, as both apps send a voice
     message (hermes-conduit issue 5246); otherwise the recording waits its turn."""
-    broker = core._plugin_package_module("work_broker")
+    broker = core._plugin_package_module("session_broker")
     receipt: Dict[str, Any] = {}
     whole = prompt_text(message["seconds"], words, message["ref"])
 
@@ -247,7 +247,7 @@ def accept(body: Any, profile: Optional[str]) -> Dict[str, Any]:
     """Takes a voice message and answers at once; asked again with the same id,
     answers where that message stands."""
     message = parse(body)
-    broker = core._plugin_package_module("work_broker")
+    broker = core._plugin_package_module("session_broker")
     # Said before it is taken, so Conduit sends the message itself.
     if broker.unavailable_reason():
         raise core.TokenError(501, "This Hermes process has no session API to send a voice message from")

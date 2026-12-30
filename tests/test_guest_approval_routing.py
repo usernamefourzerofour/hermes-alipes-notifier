@@ -14,7 +14,6 @@ def routing(pushed, tmp_path, monkeypatch):
     ledger.begin('turn-candidate', 'guest', 'shared', 'default')
     visible, timers = [], []
     for module, names in ((plugin.calls, ['alert', 'note_waiting', 'cancel_alerts']),
-                          (plugin.work_tool, ['needs_you', 'steps_wait', 'wait_pushed', 'answered', 'steps_resume']),
                           (plugin.live_activity.reporter, ['waiting', 'thinking']), (plugin.live_steps, ['step'])):
         for name in names:
             monkeypatch.setattr(module, name, lambda *a, label=name, **kw: visible.append(label))
@@ -58,7 +57,7 @@ def test_only_the_distinct_still_pending_owner_gets_one_alert(routing, pushed):
         timers.pop(0)()
     assert [e['type'] for e in pushed] == ['approval.needed']
     assert pushed[0]['decision']['session_key'] == 'run_owner'
-    for effect in ('needs_you', 'steps_wait', 'alert', 'note_waiting', 'waiting', 'step'):
+    for effect in ('alert', 'note_waiting', 'waiting', 'step'):
         assert visible.count(effect) == 1
     plugin._post_approval_response(session_key='run_guest', session_id='shared', choice='once')
     assert 'cancel_alerts' not in visible
@@ -105,7 +104,7 @@ def test_owner_settlement_clears_the_delivered_card_despite_later_ambiguity(rout
     monkeypatch.setattr(plugin, '_emit_approval_clear', lambda key, chat: clears.append((key, chat)))
     plugin._post_approval_response(session_key='run_owner', session_id='shared', choice='once')
     assert clears == [('run_owner', 'shared')]
-    assert visible.count('cancel_alerts') == visible.count('answered') == visible.count('steps_resume') == 1
+    assert visible.count('cancel_alerts') == 1
 
 
 def test_hook_id_allows_a_later_queue_read_but_never_follows_a_new_request(routing, pushed):
@@ -174,13 +173,12 @@ def test_answering_one_of_two_delivered_approvals_keeps_the_other_waiting(first,
     asked, listed, clears = two_delivered(monkeypatch)
     assert len(pushed) == 2
     plugin._post_approval_response(**asked[first], choice='once')
-    assert not clears and 'thinking' not in visible and 'answered' not in visible
-    assert visible.count('steps_resume') == 1  # the answered one's own wait ends
+    assert not clears and 'thinking' not in visible
     # The chat's one call and Needs you entry are for the approval that still waits.
     assert listed[-1] == other and f'call {other}' in listed
     queue.pop('run_owner')
     plugin._post_approval_response(**asked[other], choice='once')
-    assert clears == [('run_owner', 'shared')] and visible.count('answered') == 1 and not listed
+    assert clears == [('run_owner', 'shared')] and not listed
 
 
 def test_two_approvals_answered_at_once_leave_nothing_waiting(routing, pushed, monkeypatch):
@@ -197,7 +195,7 @@ def test_two_approvals_answered_at_once_leave_nothing_waiting(routing, pushed, m
 
     sys.modules['approval.gate'].get_pending_gateway_approval = answered_meanwhile
     plugin._post_approval_response(**asked['example'], choice='once')
-    assert clears == [('run_owner', 'shared')] and visible.count('answered') == 1 and not listed
+    assert clears == [('run_owner', 'shared')] and not listed
 
 
 def test_an_approval_that_ended_unreported_does_not_keep_the_notification(routing, pushed, monkeypatch):

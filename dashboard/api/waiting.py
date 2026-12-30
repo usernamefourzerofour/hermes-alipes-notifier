@@ -4,8 +4,7 @@ on its profile strip and its in-app banner (hermes-conduit issue 1705).
 
 The waits are the ones the hooks keep in the profile's conduit-calls.json
 (calls_store.note_waiting), for every chat now, whether or not alert calls
-are on, and the bot's workstreams that wait on the user, each once: the ones
-its Work strip counts as "needs you" (Eric, 2026-12-04). The list only reads: an approval is answered on its chat's own card
+are on. The list only reads: an approval is answered on its chat's own card
 (or from its notification, POST /waiting/approval below, hermes-conduit
 issue 3548), and a question on the card Conduit draws from the row's ``decision`` when
 Hermes drew none in the chat (hermes-conduit issue 2556), through the relay on
@@ -16,9 +15,7 @@ push reaches, polls them with ``?after=`` (the ``at`` of its last answer's
 newest reply, as the rings feed's cursor) and notifies each new one once, so
 a finished reply arrives over Direct as it does by relay. With a cursor above
 zero, a phone that was off the network also gets the replies it would have
-been pushed, back to REPLY_AGE_S. ``questions`` are
-the ones that wait past their turn (work_propose, and a clarify question kept
-after it ran out), answered through the Work panel's question route. The list names the
+been pushed, back to REPLY_AGE_S. The list names the
 profile's relay gateway (``gateway_id``), so that card's answer is sealed for
 the pairing like a notification's (hermes-conduit issue 2683).
 """
@@ -27,7 +24,6 @@ from __future__ import annotations
 
 import math
 import time
-from pathlib import Path
 from typing import Any, Dict, Optional
 
 from fastapi import HTTPException, Request, Response
@@ -64,75 +60,6 @@ def _clarify_timeout() -> Optional[float]:
     except Exception:  # noqa: BLE001 — an older or different Hermes
         return CLARIFY_TIMEOUT_S
     return value if value > 0 else None
-
-
-def _workstream_waits(home: Any) -> list:
-    """The bot's workstreams that wait on the user (``work_tool.needs_you_rows``,
-    what its Work strip counts as "needs you"); none when the registry can't
-    be read."""
-    try:
-        return core._plugin_package_module("work_tool").needs_you_rows(Path(home))
-    except Exception:  # noqa: BLE001 — an unreadable registry lists the chats' waits alone
-        return []
-
-
-def _with_workstreams(waiting: list, works: list) -> list:
-    """The chats' waits with the workstreams' (Eric, 2026-12-04: the list and
-    a bot's "needs you" count read one list). A wait in a workstream's chat
-    names it (``work``), so its row opens the Work panel's card; a workstream
-    that waits on the user with no wait listed for its chat (cut off by a
-    restart, a screen ask, an approval the hooks didn't keep) is a row of its
-    own, ``kind`` "workstream" with its ``reason``, which an older Conduit
-    skips."""
-    by_session = {session: work for work in works for session in work["session_ids"]}
-    listed = set()
-    for row in waiting:
-        work = next((by_session[session] for session in row["session_ids"] if session in by_session), None)
-        if work is not None:
-            row["work"] = work["ref"]
-            listed.add(work["ref"])
-    rows = waiting + [{"id": f"work-{work['ref']}", "kind": "workstream", "reason": work["reason"],
-                       "work": work["ref"], "session_ids": work["session_ids"], "title": work["title"],
-                       "summary": work["summary"], "questions": 0, "at": work["at"]}
-                      for work in works if work["ref"] not in listed]
-    return sorted(rows, key=lambda entry: entry["at"], reverse=True)
-
-
-def _open_questions(home: Any) -> list:
-    """The questions the bot asked that wait on the user's answer past their
-    turn (work_propose, and clarify questions kept after they ran out), each
-    as its card: answered with a tap through ``/workstreams/<id>/...``. A
-    ``chat`` of "" is the Bot Chat's. None when the registry can't be read."""
-    try:
-        work_store = core._plugin_package_module("work_store")
-        if not work_store.exists(Path(home)):
-            return []
-        work_coord = core._plugin_package_module("work_coord")
-        store = work_store.Store(Path(home))
-        rows = work_coord.open_questions(store)
-        # Each card names the work it's about, as the Work panel's do.
-        titles = store.titles([ref for row in rows for ref in work_store.proposal_refs(row)])
-        cards = [work_coord.question_card(row, titles) for row in rows]
-    except Exception:  # noqa: BLE001 — the waits still list
-        return []
-    bot_chat = ""
-    if any(not card["chat"] for card in cards):
-        try:
-            bot_chat = core._plugin_package_module("work_tool")._bot_chat_of(Path(home))
-        except Exception:  # noqa: BLE001 — the row then names no chat to open
-            bot_chat = ""
-    try:
-        titles = core._plugin_package_module("session_titles").title
-    except Exception:  # noqa: BLE001 — rows without a title still list
-        titles = None
-    for card in cards:
-        # The chat its row opens: the one that asked, or the Bot Chat.
-        card["session_ids"] = [chat for chat in (card["chat"] or bot_chat,) if chat]
-        try:
-            card["chat_title"] = titles(card["session_ids"][0]) if titles and card["session_ids"] else ""
-        except Exception:  # noqa: BLE001
-            card["chat_title"] = ""
-    return cards
 
 
 def _muted_chats(home: Any, session_ids: list) -> set:
@@ -235,7 +162,7 @@ def waiting_list(after: Any = None) -> Dict[str, Any]:
     if clarify is not None:
         ages["question"] = clarify + WAITING_GRACE_S
     store = hermes_calls._calls_store().CallStore(home)
-    listed: Dict[str, Any] = {"waiting": _with_workstreams(store.waiting_list(max_age=ages), _workstream_waits(home)),
+    listed: Dict[str, Any] = {"waiting": store.waiting_list(max_age=ages),
                               # A card drawn from a row's ``decision`` may answer through /waiting/answer.
                               "card_answers": True}
     # The replies feed, for a Direct Connection phone polling with a cursor
@@ -249,9 +176,6 @@ def waiting_list(after: Any = None) -> Dict[str, Any]:
     if replies or cursor is not None:
         listed["replies"] = replies
         listed["now"] = time.time()
-    questions = _open_questions(home)
-    if questions:
-        listed["questions"] = questions
     # The relay gateway this profile pairs through: a question's card drawn
     # from its row answers through the relay, sealed for this gateway's key
     # on an end-to-end encrypted pairing, and the card came from no push

@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
 from . import (client, room_bridge, room_choices, room_copies, room_files_link, room_identity, room_join, room_links,
-               room_looks, room_own_bots, room_posts, room_start, room_work_news, session_titles)
+               room_looks, room_own_bots, room_posts, room_start, session_titles)
 from .events import event_id, push_event
 
 logger = logging.getLogger(__name__)
@@ -49,7 +49,7 @@ GRANT, LEAVE, ENDED = "room.grant", "room.leave", "room.ended"
 # reason} says it ended for them. Only sent to a home whose link.hello names it: an older one drops it.
 PERSON = "room.person"
 KINDS = (INVITE, ANSWER, START, GRANT, LEAVE, ENDED, PERSON, *room_copies.KINDS, *room_posts.KINDS, *room_looks.KINDS,
-         *room_files_link.KINDS, *room_work_news.KINDS, *room_own_bots.KINDS)
+         *room_files_link.KINDS, *room_own_bots.KINDS)
 DIRECTORY = room_identity.DIRECTORY
 FILE_NAME = "rooms.json"
 
@@ -155,7 +155,6 @@ class Rooms:
         self.posts = room_posts.Posts(self, hermes=poster)
         self.looks = room_looks.Looks(self)
         self.files = room_files_link.Files(self)
-        self.news = room_work_news.News(self, clock=clock)
         self.own_bots = room_own_bots.OwnBots(self, clock=clock)
         self._notes: Any = None
 
@@ -507,7 +506,6 @@ class Rooms:
                    room_posts.POSTED: self.posts.on_posted, room_looks.LOOKS: self.looks.on_looks,
                    room_files_link.CHUNK: self.files.on_chunk,
                    room_files_link.GOT: self.files.on_got,
-                   room_work_news.NEWS: self.news.on_news,
                    room_own_bots.BOTS: self.own_bots.on_bots,
                    room_own_bots.BRING: self.own_bots.on_bring}.get(received.kind)
         if handler is not None:
@@ -1166,8 +1164,6 @@ class Rooms:
         self.flush()
         self.looks.send_looks()
         self.flush()
-        # Work news for linked agents that came too soon after the last, once it may be posted (room_work_news).
-        self.news.pass_once()
         # Notes in the private chats of the rooms elsewhere your agents only listen in (room_chats).
         self.notes.pass_once()
         # The room files other homes carried here age out (room_files_link).

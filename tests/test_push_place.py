@@ -12,8 +12,6 @@ from test_turn_end_pushes import _load, ROOT, plugin, pushed, runs  # noqa: F401
 events = sys.modules["conduit_push.events"]
 e2e = sys.modules["conduit_push.e2e"]
 push_place = sys.modules["conduit_push.push_place"]
-work_tool = sys.modules["conduit_push.work_tool"]
-work_store = sys.modules["conduit_push.work_store"]
 quiet_turns = sys.modules["conduit_push.quiet_turns"]
 
 
@@ -102,32 +100,8 @@ def test_a_place_that_cant_be_read_is_none(monkeypatch):
     assert push_place.place("cron_daily_20261129_080000") == ""
 
 
-@pytest.fixture
-def registry(tmp_path, monkeypatch):
-    monkeypatch.setattr(work_tool, "_home", lambda: tmp_path)
-    monkeypatch.setattr(work_tool, "_update_turns", type(work_tool._update_turns)())
-    store = work_store.Store(tmp_path)
-    return store
-
-
 def _work(store, title, session):
     return store.add("workstream", title=title, coordinator="bot-chat")
-
-
-def test_a_bot_chats_answer_to_a_work_update_names_its_work(registry, jobs, no_project):
-    first = _work(registry, "Fix the export", "w1")
-    second = _work(registry, "Update the docs", "w2")
-    one = f"Work update from your workstreams. Data.\n- {first.ref} “Fix the export” finished. In short: done.\nTell…"
-    work_tool.note_update_turn("bot-chat", "t1", one)
-    assert push_place.place("bot-chat", turn_id="t1") == f"{first.ref} · Fix the export"
-    assert push_place.place("other-chat", turn_id="t1") == "", "only in the chat the update went to"
-    both = f"Work update from your workstreams.\n- {first.ref} “a” failed\n- {second.ref} “b” finished\n- {first.ref} again"
-    work_tool.note_update_turn("bot-chat", "t2", both)
-    assert push_place.place("bot-chat", turn_id="t2") == f"{first.ref}, {second.ref}"
-    work_tool.note_update_turn("bot-chat", "t3", "Fix the export please")
-    assert push_place.place("bot-chat", turn_id="t3") == "", "the user's own message names no work"
-    work_tool.forget_update_turn("t1")
-    assert push_place.place("bot-chat", turn_id="t1") == ""
 
 
 @pytest.fixture
@@ -221,66 +195,8 @@ def test_a_quiet_reply_works_out_no_place(pushed, runs, monkeypatch, tmp_path):
     assert "place" not in quiet_turns.QuietTurnStore(tmp_path).newest(["s"])
 
 
-def test_a_failed_answer_to_a_work_update_names_its_work(pushed, runs, registry, jobs, no_project):
-    first = _work(registry, "Fix the export", "w1")
-    update = f"Work update from your workstreams.\n- {first.ref} “Fix the export” finished."
-    plugin._pre_llm_call(session_id="bot-chat", turn_id="t", user_message=update)
-    plugin._on_session_end(session_id="bot-chat", turn_id="t", completed=False, failed=True, interrupted=False)
-    failed = [event for event in pushed if event.get("type") == "turn.failed"]
-    assert failed and failed[0]["place"] == f"{first.ref} · Fix the export", "read before the note is dropped"
-    assert push_place.place("bot-chat", turn_id="t") == "", "and the note is gone after"
-
-
 def test_the_desktops_place_is_cut_as_the_pushs_is(tmp_path):
     store = quiet_turns.QuietTurnStore(tmp_path)
     store.note("s", False, "x" * 90)
     kept = store.newest(["s"])["place"]
     assert len(kept) == quiet_turns.MAX_PLACE_CHARS and kept.endswith("…")
-
-
-def _noted_update(registry):
-    first = _work(registry, "Fix the export", "w1")
-    plugin._pre_llm_call(session_id="bot-chat", turn_id="t",
-                         user_message=f"Work update from your workstreams.\n- {first.ref} “Fix the export” finished.")
-    return f"{first.ref} · Fix the export"
-
-
-def test_a_question_asked_in_an_answer_to_a_work_update_names_its_work(pushed, runs, registry, jobs, no_project,
-                                                                       monkeypatch):
-    # notifier#1170: the hook's clarify push passes its turn, so it's named by the work.
-    monkeypatch.setattr(plugin, "_clarify_loop_active", False)
-    named = _noted_update(registry)
-    plugin._pre_tool_call(session_id="bot-chat", turn_id="t", tool_name="clarify", tool_call_id="c1",
-                          args={"question": "Ship it?"})
-    asked = [event for event in pushed if event.get("type") == "input.needed"]
-    assert asked and asked[0]["place"] == named
-
-
-def test_a_question_on_the_middleware_path_names_its_work(pushed, runs, registry, jobs, no_project, monkeypatch):
-    import time
-    loop = sys.modules["conduit_push.clarify_loop"]
-    named = _noted_update(registry)
-    queued = []
-    monkeypatch.setattr(loop.client, "load_state", lambda: {"credential": "x"})
-    monkeypatch.setattr(loop.client, "enqueue", lambda event: queued.append(event) or True)
-    monkeypatch.setattr(loop.client, "poll_decision", lambda request_id: {"status": "answered", "answer": "Yes"})
-    monkeypatch.setattr(loop.client, "cancel_decision", lambda request_id: True)
-    monkeypatch.setattr(loop, "POLL_INTERVAL_SECONDS", 0.01)
-    loop.middleware(tool_name="clarify", args={"question": "Ship it?", "choices": ["Yes", "No"]},
-                    next_call=lambda args: time.sleep(5), session_id="bot-chat", turn_id="t")
-    assert queued and queued[0]["type"] == "input.needed" and queued[0]["place"] == named
-
-
-def test_an_approval_asked_in_an_answer_to_a_work_update_names_its_work(pushed, runs, registry, jobs, no_project):
-    named = _noted_update(registry)
-    plugin._pre_approval_request(session_key="bot-chat", session_id="bot-chat", turn_id="t",
-                                 description="Run the migration")
-    asked = [event for event in pushed if event.get("type") == "approval.needed"]
-    assert asked and asked[0]["place"] == named
-
-
-def test_a_work_read_that_fails_at_turn_end_names_no_work_but_still_pushes(pushed, runs, monkeypatch):
-    def broken(*_):
-        raise RuntimeError("store unreadable")
-    monkeypatch.setattr(work_tool, "update_place", broken)
-    assert plugin._work_place("bot-chat", "t") == ""

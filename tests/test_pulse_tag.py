@@ -244,7 +244,6 @@ def hooked(live, monkeypatch, draws=True):
     monkeypatch.setattr(plugin, "_in_room_with_others", lambda session_id, platform=None: False)
     monkeypatch.setattr(plugin, "_is_child", lambda session_id: False)
     monkeypatch.setattr(plugin, "_automation_turn", lambda platform=None, session_id=None: False)
-    monkeypatch.setattr(plugin.work_tool, "is_workstream", lambda session_id: False)
     monkeypatch.setattr(plugin.calls, "in_call", lambda: False)
     monkeypatch.setattr(plugin.PresentStore, "has_feature_everywhere",
                         lambda self, feature: draws and feature == "pulse-added")
@@ -297,11 +296,8 @@ def test_a_room_reply_loses_a_line_the_model_wrote_out(live, monkeypatch):
     assert plugin._transform_llm_output(response_text="Plain.", session_id=CHAT, model="m", platform="tui") is None
 
 
-def test_a_workstreams_or_an_automations_message_is_never_read_for_the_tag(live, monkeypatch):
+def test_an_automations_message_is_never_read_for_the_tag(live, monkeypatch):
     plugin, pulse_tag = hooked(live, monkeypatch)
-    monkeypatch.setattr(plugin.work_tool, "is_workstream", lambda session_id: True)
-    assert plugin._pulse_tag_note(CHAT, "t1", "The user said: @pulse call Sam", "tui") is None
-    monkeypatch.setattr(plugin.work_tool, "is_workstream", lambda session_id: False)
     monkeypatch.setattr(plugin, "_automation_turn", lambda platform=None, session_id=None: True)
     assert plugin._pulse_tag_note(CHAT, "t1", "@pulse call Sam", "cron") is None
     assert pulse_tag._turns == {}

@@ -1,5 +1,4 @@
 """Where in Conduit a turn's message was sent (hermes-conduit#888)."""
-import json
 from copy import deepcopy
 import os
 import contextvars

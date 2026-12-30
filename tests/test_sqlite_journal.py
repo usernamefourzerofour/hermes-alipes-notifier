@@ -36,7 +36,7 @@ def _load(name):
 
 
 journal = _load("conduit_push.sqlite_journal")
-directory = _load("conduit_push.directory_store")
+location = _load("conduit_push.location_store")
 
 
 @pytest.fixture(autouse=True)
@@ -67,24 +67,18 @@ def test_a_cross_vm_path_leaves_a_new_store_out_of_wal(tmp_path, monkeypatch):
         return conn.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
 
     monkeypatch.setattr(journal, "_hermes_apply_wal", helper)
-    store = directory.Directory(tmp_path)
-    con = store._connect()
-    try:
+    store = location.LocationStore(tmp_path)
+    with store._write() as con:
         assert con.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
-    finally:
-        con.close()
-    assert calls == ["directory.db"]
+    assert calls == [location.FILE_NAME]
     assert _mode(store.path) == "delete"
 
 
 def test_without_hermes_the_stores_keep_the_old_wal_behaviour(tmp_path, monkeypatch):
     monkeypatch.setattr(journal, "_hermes_apply_wal", None)
-    store = directory.Directory(tmp_path)
-    con = store._connect()
-    try:
+    store = location.LocationStore(tmp_path)
+    with store._write() as con:
         assert con.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-    finally:
-        con.close()
     assert _mode(store.path) == "wal"
 
 
@@ -324,28 +318,6 @@ def test_connections_racing_for_one_path_share_one_helper_call(tmp_path, monkeyp
         journal._deciding.pop(journal._key(db), None)
     assert calls == ["shared.db"]
     assert _mode(db) == "wal"
-
-
-def test_a_by_path_load_of_the_work_store_reuses_one_journal_module(monkeypatch):
-    """#1421: each by-path load used to build a journal module with its own cache."""
-    import importlib.util
-    import sys
-
-    sys.modules.pop("conduit_push_sqlite_journal", None)
-    loaded = []
-    try:
-        for name in ("work_store_alone_a", "work_store_alone_b"):
-            spec = importlib.util.spec_from_file_location(name, ROOT / "work_store.py")
-            module = importlib.util.module_from_spec(spec)
-            monkeypatch.setitem(sys.modules, name, module)  # its dataclasses look themselves up
-            spec.loader.exec_module(module)
-            loaded.append(module.sqlite_journal)
-        assert loaded[0] is loaded[1] is sys.modules["conduit_push_sqlite_journal"]
-    finally:
-        # Popped, not monkeypatch.delitem, which would put this test's module
-        # back at teardown for a later by-path load to reuse; and popped when
-        # the assertion fails too.
-        sys.modules.pop("conduit_push_sqlite_journal", None)
 
 
 def test_reset_keeps_the_per_path_locks(tmp_path):

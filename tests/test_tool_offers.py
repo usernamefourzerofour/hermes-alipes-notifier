@@ -94,17 +94,3 @@ def test_a_pulse_store_that_isnt_a_database_is_off(tmp_path):
     db.unlink()
     sqlite3.connect(db).execute("CREATE TABLE other (x)").connection.commit()
     assert pulse_store.enabled_read_only(db) is False, "no settings table: Pulse's default"
-
-
-def test_work_tools_need_conduit_or_work_under_way(conduit, monkeypatch):
-    work = plugin.work_tool
-    monkeypatch.setattr(work, "available", lambda: True)
-    monkeypatch.setattr(work, "has_registry", lambda: False)
-    assert work.offered() is False
-    conduit["device"] = True
-    assert work.offered() is True
-    conduit["device"] = False
-    monkeypatch.setattr(work, "has_registry", lambda: True)
-    assert work.offered() is True
-    monkeypatch.setattr(work, "available", lambda: False)
-    assert work.offered() is False

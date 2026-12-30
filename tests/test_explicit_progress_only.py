@@ -202,9 +202,9 @@ def test_unset_progress_flag_keeps_the_headline(paired, flag):
 def test_a_scripts_tool_call_keeps_its_chats_turn_for_the_calls_it_makes(paired, monkeypatch):
     """A tool an execute_code script calls comes with only the script's task: the Hermes tools its
     handler runs still belong to the chat's turn, so a guard that refuses calls in none lets them by."""
-    work, dispatch = plugin.work_tool, plugin.tool_dispatch
-    monkeypatch.setattr(work, "_code_cells", {})
-    work._code_began('explicit-parent', 'explicit-turn', 'task-script')
+    scripts, dispatch = plugin.code_chats, plugin.tool_dispatch
+    monkeypatch.setattr(scripts, "_running", {})
+    scripts.began('execute_code', {}, 'explicit-parent', 'explicit-turn', 'task-script')
     plugin._pre_tool_call(session_id='', task_id='task-script', tool_name='conduit_call_watch', args={'action': 'list'})
     seen = []
     monkeypatch.setattr(dispatch, "dispatcher", lambda: lambda name, args, **ids: seen.append(ids.get("turn_id")))

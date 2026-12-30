@@ -833,22 +833,8 @@ def test_a_view_counts_while_the_authority_still_sends_it_the_chat(monkeypatch):
     assert not gateway_chats._viewing("/home", "w1", "sub")
 
 
-def test_the_work_panels_approval_read_takes_no_snapshot_the_view_can_answer(tmp_path, monkeypatch):
-    snapshot = {"result": {"session_id": "w1", "prompts": [{"kind": "approval", "prompt_id": "p1",
-                                                            "execution_generation": 2, "command": "ls"}]}}
-    broker, api = _broker(tmp_path, {"session.resume": snapshot}, {"w1"}, monkeypatch)
-    seen = {"rows": [{"request_id": "p1", "command": "ls", "description": ""}]}
-    api.seen_approvals = lambda transport, home, sid: seen["rows"]
-    assert broker.approvals("w1") == seen["rows"] and api.requests == []
-    # An Approve tap reads the chat itself, as does a poll the view can't answer.
-    assert broker.approvals("w1", fresh=True) == [{"request_id": "p1", "command": "ls", "description": ""}]
-    seen["rows"] = None
-    assert broker.approvals("w1") == [{"request_id": "p1", "command": "ls", "description": ""}]
-    assert [frame["method"] for frame in api.requests] == ["session.resume", "session.resume"]
-
-
 class _AuthorityApi:
-    """gateway_chats' session API as work_broker sees it: answers by method."""
+    """gateway_chats' session API as session_broker sees it: answers by method."""
 
     serves_authority = True
 
@@ -864,46 +850,11 @@ class _AuthorityApi:
 
 
 def _broker(tmp_path, answers, open_ids, monkeypatch):
-    from conduit_push import work_broker
+    from conduit_push import session_broker
 
     monkeypatch.setattr(gateway_chats, "authority_session_ids", lambda home: set(open_ids))
     api = _AuthorityApi(answers)
-    return work_broker.Broker(tmp_path / "profiles" / "manager", api), api
-
-
-def test_the_work_broker_runs_a_bots_workstreams_on_the_authority_by_its_profile(tmp_path, monkeypatch):
-    """Where the gateway's listener runs, a workstream is the authority's chat
-    (the phone opens it), and every request names the bot's profile."""
-    snapshot = {"result": {"session_id": "w1", "stored_session_id": "w1", "running": True,
-                           "prompts": [{"kind": "approval", "prompt_id": "p1", "execution_generation": 2,
-                                        "command": "ls", "description": "list"}]}}
-    answers = {"session.create": {"result": {"session_id": "w1", "stored_session_id": "w1"}},
-               "prompt.submit": {"result": {"status": "started"}},
-               "session.resume": snapshot,
-               "session.redirect": {"result": {"status": "redirected"}},
-               "approval.respond": {"result": {"resolved": 1}}}
-    broker, api = _broker(tmp_path, answers, {"w1"}, monkeypatch)
-    started = broker.start(title="W1", prompt="brief", idempotency_key="k")
-    assert (started.runtime_id, started.session_id, started.profile) == ("w1", "w1", "manager")
-    assert broker.live_session_ids() == {"w1"}
-    runtime_id, record = broker.live("w1")
-    assert (runtime_id, record["session_key"], record["running"]) == ("w1", "w1", True)
-    assert broker.approvals("w1") == [{"request_id": "p1", "command": "ls", "description": "list"}]
-    assert broker.answer_approval("w1", "p1", "deny") is True
-    # A running turn is redirected; the authority's "started" reads as running now.
-    resumes = sum(frame["method"] == "session.resume" for frame in api.requests)
-    assert broker.send("w1", "instead", "auto") == ("redirected", "w1")
-    # One snapshot for a send: its reopen says whether the turn runs (notifier #756).
-    assert sum(frame["method"] == "session.resume" for frame in api.requests) == resumes + 1
-    assert broker.send("w1", "later", "after") == ("started", "w1")
-    assert broker.stop("w1") is True
-    assert broker.wake("w1", "update") == "started"
-    assert all(frame["params"].get("profile") == "manager" for frame in api.requests), \
-        [frame for frame in api.requests if frame["params"].get("profile") != "manager"]
-    # A chat the authority doesn't have open isn't live, and nothing is asked.
-    asked = len(api.requests)
-    assert broker.live("w2") is None and broker.approvals("w2") == [] and broker.stop("w2") is False
-    assert len(api.requests) == asked
+    return session_broker.Broker(tmp_path / "profiles" / "manager", api), api
 
 
 # What Hermes' session.redirect answers when the running turn's agent refused the words (notifier issue 2112).
@@ -925,10 +876,10 @@ def _refusing_agent(monkeypatch, api_mode, adopted=True):
 
 def _redirects(tmp_path, monkeypatch, *replies):
     """A broker whose running turn answers each redirect in turn, the last one from then on."""
-    from conduit_push import work_broker
+    from conduit_push import session_broker
 
     left = list(replies)
-    monkeypatch.setattr(work_broker, "REDIRECT_RETRY_S", 0)
+    monkeypatch.setattr(session_broker, "REDIRECT_RETRY_S", 0)
     broker, api = _broker(tmp_path, {}, {"w1"}, monkeypatch)
     target = gateway_chats.runner().session_authority
     link = gateway_chats._AuthorityLink(types.SimpleNamespace(
@@ -978,13 +929,13 @@ def test_words_refused_as_the_reply_ends_start_the_next_turn(tmp_path, monkeypat
 def test_words_refused_after_the_agent_returned_but_before_the_turn_settled(tmp_path, monkeypatch, api_mode):
     """Hermes takes a turn off ``executing`` when its agent returns, and saves the reply after that. An older one
     (v1.0.8) still hands a redirect to the adopted agent then, and its refusal says nothing about delivery."""
-    from conduit_push import work_broker
+    from conduit_push import session_broker
 
     _refusing_agent(monkeypatch, api_mode)
     gateway_chats.runner().session_authority.executing.clear()
     broker, api = _redirects(tmp_path, monkeypatch, _LIVE_REFUSAL, "ended")
     if api_mode == "codex_app_server":
-        with pytest.raises(work_broker.BrokerError) as raised:
+        with pytest.raises(session_broker.BrokerError) as raised:
             broker.send("w1", "the words")
         assert raised.value.uncertain and _sent(api) == [("session.redirect", "the words")]
     else:
@@ -1001,12 +952,12 @@ def test_words_refused_between_two_requests_still_reach_the_running_turn(tmp_pat
 
 
 def test_words_the_turn_keeps_refusing_wait_behind_it(tmp_path, monkeypatch):
-    from conduit_push import work_broker
+    from conduit_push import session_broker
 
     _refusing_agent(monkeypatch, "chat_completions")
     broker, api = _redirects(tmp_path, monkeypatch, _LIVE_REFUSAL)
     assert broker.send("w1", "the words") == ("queued", "w1")
-    assert _sent(api) == [("session.redirect", "the words")] * work_broker.REDIRECT_ATTEMPTS + [
+    assert _sent(api) == [("session.redirect", "the words")] * session_broker.REDIRECT_ATTEMPTS + [
         ("prompt.submit", "the words")]
 
 
@@ -1016,11 +967,11 @@ def test_words_the_turn_keeps_refusing_wait_behind_it(tmp_path, monkeypatch):
     ("chat_completions", {**_LIVE_REFUSAL, "delivered": True}),
 ])
 def test_words_that_may_have_reached_the_turn_never_go_twice(tmp_path, monkeypatch, api_mode, reply):
-    from conduit_push import work_broker
+    from conduit_push import session_broker
 
     _refusing_agent(monkeypatch, api_mode)
     broker, api = _redirects(tmp_path, monkeypatch, reply)
-    with pytest.raises(work_broker.BrokerError) as raised:
+    with pytest.raises(session_broker.BrokerError) as raised:
         broker.send("w1", "the words")
     assert raised.value.uncertain and raised.value.submitted
     assert _sent(api) == [("session.redirect", "the words")]
@@ -1030,7 +981,7 @@ def test_words_that_may_have_reached_the_turn_never_go_twice(tmp_path, monkeypat
 @pytest.mark.parametrize("how", ["auto", "add"])
 @pytest.mark.parametrize("codex", [True, False])
 def test_only_the_profile_that_refused_the_words_matters(tmp_path, monkeypatch, other_first, how, codex):
-    from conduit_push import work_broker
+    from conduit_push import session_broker
 
     modes = ("codex_app_server", "chat_completions")
     _refusing_agent(monkeypatch, modes[int(codex)])
@@ -1044,7 +995,7 @@ def test_only_the_profile_that_refused_the_words_matters(tmp_path, monkeypatch, 
     broker, api = _redirects(tmp_path, monkeypatch, _LIVE_REFUSAL, {"status": "redirected"})
     first = ("session.redirect" if how == "auto" else "session.steer", "the words")
     if codex:
-        with pytest.raises(work_broker.BrokerError) as raised:
+        with pytest.raises(session_broker.BrokerError) as raised:
             broker.send("w1", "the words", how)
         assert raised.value.uncertain and raised.value.submitted
         assert _sent(api) == [first]
@@ -1060,7 +1011,7 @@ def test_only_the_profile_that_refused_the_words_matters(tmp_path, monkeypatch, 
     "returned, not adopted", "returned, wrong adoption",
 ])
 def test_a_refusal_needs_the_same_proven_turn_across_dispatch(tmp_path, monkeypatch, change):
-    from conduit_push import work_broker
+    from conduit_push import session_broker
 
     _refusing_agent(monkeypatch, "chat_completions", adopted=change != "only cached")
     target = gateway_chats.runner().session_authority
@@ -1102,103 +1053,24 @@ def test_a_refusal_needs_the_same_proven_turn_across_dispatch(tmp_path, monkeypa
         return result
 
     broker, api = _redirects(tmp_path, monkeypatch, answer)
-    with pytest.raises(work_broker.BrokerError) as raised:
+    with pytest.raises(session_broker.BrokerError) as raised:
         broker.send("w1", "the words")
     assert raised.value.uncertain and _sent(api) == [("session.redirect", "the words")]
 
 
-def test_under_the_gateway_workstreams_never_use_the_listeners_tui_registry(monkeypatch):
-    from conduit_push import work_broker
+def test_under_the_gateway_the_broker_never_use_the_listeners_tui_registry(monkeypatch):
+    from conduit_push import session_broker
 
     server = types.SimpleNamespace(dispatch=lambda *a: None, _sessions={}, _methods={})
     monkeypatch.setitem(sys.modules, "tui_gateway.server", server)
     monkeypatch.setitem(sys.modules, "gateway.run_api", types.SimpleNamespace(_ACTIVE_RUNNER=None))
-    assert work_broker.server() is server
+    assert session_broker.server() is server
     # The listener runs here: its authority, else nothing.
     runner = types.SimpleNamespace(session_authority=None)
     monkeypatch.setitem(sys.modules, "gateway.run_api", types.SimpleNamespace(_ACTIVE_RUNNER=runner))
-    assert work_broker.server() is None
+    assert session_broker.server() is None
     runner.session_authority = object()
-    assert work_broker.on_authority(work_broker.server())
-
-
-def test_on_the_authority_the_bypass_is_the_sessions_and_a_timeout_says_it_may_have_gone(tmp_path, monkeypatch):
-    from conduit_push import work_broker
-
-    answers = {"session.resume": {"result": {"session_id": "w1", "running": False}},
-               "config.set": {"result": {"key": "yolo", "value": "0", "scope": "session"}},
-               "prompt.submit": {"error": {"code": -32000, "message": "prompt.submit timed out; it may still have started"}}}
-    broker, api = _broker(tmp_path, answers, {"w1"}, monkeypatch)
-    broker.end_bypass("w1")
-    # A scope there names the profile-wide switch: the session's has none.
-    sent = [frame["params"] for frame in api.requests if frame["method"] == "config.set"]
-    assert sent == [{"session_id": "w1", "key": "yolo", "value": "off", "profile": "manager"}]
-    with pytest.raises(work_broker.BrokerError) as raised:
-        broker.wake("w1", "update")
-    assert raised.value.timed_out is True
-
-
-def test_on_the_authority_a_send_switches_the_workstreams_model_by_its_mutation_before_the_turn(
-        tmp_path, monkeypatch):
-    """Eric 2026-12-18: new work into an older workstream runs on the
-    Workstream Model set now. On the authority the switch is the chat's
-    ``model`` mutation, fenced by the reopen's revision and generation and
-    confirmed when Hermes asks, then its level; a running turn is left as it
-    is, and a refused switch still sends the words."""
-    snapshot = {"result": {"session_id": "w1", "stored_session_id": "w1", "running": False, "revision": 7,
-                           "execution_generation": 3,
-                           "info": {"model": "claude-fable-5-2[1m]", "provider": "claude-subscription",
-                                    "reasoning_effort": ""}}}
-    mutations = []
-
-    def mutate(frame):
-        mutations.append(frame["params"])
-        if "confirm" not in frame["params"]["payload"]:
-            return {"result": {"status": "confirmation_required", "confirm": "tok", "revision": 8}}
-        return {"result": {"status": "applied"}}
-
-    answers = {"session.resume": snapshot, "session.mutate": mutate,
-               "config.set": {"result": {"key": "reasoning", "value": "high"}},
-               "prompt.submit": {"result": {"status": "started"}}}
-    broker, api = _broker(tmp_path, answers, {"w1"}, monkeypatch)
-    heard, kept = [], []
-    wanted = {"model": "deepseek-v4.1-flash", "provider": "opencode-go", "reasoning_effort": "high"}
-
-    def model_for(on):
-        heard.append(on)
-        return wanted
-
-    assert broker.send("w1", "Translate it.", "auto", model_for=model_for, model_set=kept.append) == ("started", "w1")
-    assert heard == [{"model": "claude-fable-5-2[1m]", "provider": "claude-subscription", "reasoning_effort": ""}]
-    assert [frame["method"] for frame in api.requests] == [
-        "session.resume", "session.mutate", "session.mutate", "config.set", "prompt.submit"]
-    first, confirmed = mutations
-    assert first["operation"] == "model" and first["payload"] == {"model": "deepseek-v4.1-flash",
-                                                                  "provider": "opencode-go"}
-    assert (first["expected_revision"], first["expected_generation"]) == (7, 3)
-    assert confirmed["payload"]["confirm"] == "tok" and confirmed["expected_revision"] == 8
-    assert api.requests[3]["params"] == {"session_id": "w1", "key": "reasoning", "value": "high",
-                                         "profile": "manager"}
-    assert kept == [wanted]
-    # A running turn keeps its model: nothing is asked.
-    snapshot["result"]["running"] = True
-    answers["session.redirect"] = {"result": {"status": "redirected"}}
-    api.requests.clear()
-    heard.clear()
-    broker.send("w1", "Also German.", "auto", model_for=model_for, model_set=kept.append)
-    assert heard == [] and "session.mutate" not in [frame["method"] for frame in api.requests]
-    # A refused switch: the words still go, on the chat's own model, and nothing is kept.
-    snapshot["result"]["running"] = False
-    answers["session.mutate"] = {"error": {"code": 4009, "message": "busy", "data": {"reason": "busy"}}}
-    kept.clear()
-    assert broker.send("w1", "And French.", "auto", model_for=model_for, model_set=kept.append) == ("started", "w1")
-    assert kept == []
-    # The model taken and its level refused: the model is kept, so a later send tries the level again
-    # and never reads the model it now runs as the user's own switch.
-    answers["session.mutate"] = {"result": {"status": "applied"}}
-    answers["config.set"] = {"error": {"code": 4001, "message": "invalid reasoning"}}
-    assert broker.send("w1", "And Polish.", "auto", model_for=model_for, model_set=kept.append) == ("started", "w1")
-    assert kept == [{"model": "deepseek-v4.1-flash", "provider": "opencode-go"}]
+    assert session_broker.on_authority(session_broker.server())
 
 
 def test_pulse_on_the_authority_names_the_update_for_a_desktop_chat(monkeypatch):
@@ -1240,3 +1112,14 @@ def test_a_guests_lost_turn_waits_where_no_gateway_runs(monkeypatch):
     monkeypatch.setattr(gateway_chats, "session_api", lambda: None)
     assert gateway_chats.discard_lost("g-1", "default", {"adm-g": 4}) is False
     assert gateway_chats.discard_lost("g-1", "default", {}) is True
+
+
+def test_on_the_authority_a_wake_that_timed_out_says_it_may_have_gone(tmp_path, monkeypatch):
+    from conduit_push import session_broker
+
+    answers = {"session.resume": {"result": {"session_id": "w1", "running": False}},
+               "prompt.submit": {"error": {"code": -32000, "message": "prompt.submit timed out; it may still have started"}}}
+    broker, _api = _broker(tmp_path, answers, {"w1"}, monkeypatch)
+    with pytest.raises(session_broker.BrokerError) as raised:
+        broker.wake("w1", "update")
+    assert raised.value.timed_out is True

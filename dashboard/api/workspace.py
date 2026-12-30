@@ -82,7 +82,7 @@ def _workstreams(home: Any) -> List[str]:
     """The profile's bots' workstreams, left out of its Artifacts list as
     hidden chats are: Hermes shows a resolved one (notifier #540)."""
     try:
-        return core._plugin_package_module("work_store").Store(home).session_ids()
+        return core._plugin_package_module("old_workstreams").session_ids(home)
     except Exception:  # an unreadable registry leaves nothing out
         logger.debug("Conduit artifacts couldn't read the bots' workstreams", exc_info=True)
         return []
@@ -352,7 +352,6 @@ def artifact_pins(action: str, body: Any = None, profile: Optional[str] = None) 
         return store.view()
     except module.PinError as exc:
         raise core.TokenError(409 if exc.code == "too_many" else 400, str(exc))
-
 
 
 class _BoundaryUnknown(Exception):

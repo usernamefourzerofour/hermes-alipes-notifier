@@ -2232,7 +2232,6 @@ def test_ratings_are_read_back_and_counted(modeled, db):
     assert pulse.rating_counts(live.store) == {"commitment": (1, 0), "promise": (0, 1)}
 
 
-
 def _unsplit(pulse_store):
     """Makes the store's reports read as from before item cards: no split marks."""
     pulse_store.set(store.SPLIT_REPORTS, [])
@@ -2443,11 +2442,18 @@ def test_the_whole_home_chain_is_left_out_of_the_report(db, tmp_path):
     assert "from orphan" not in [row["content"] for row in rows]
 
 
+def _old_workstream(home, session_id):
+    """One an earlier version of the plugin ran, as its registry kept it."""
+    (home / "conduit").mkdir(exist_ok=True)
+    with sqlite3.connect(home / "conduit" / "workstreams.db") as con:
+        con.execute("CREATE TABLE IF NOT EXISTS work (kind, session_id)")
+        con.execute("INSERT INTO work VALUES ('workstream', ?)", (session_id,))
+
+
 def test_a_bots_workstreams_are_not_chats_the_person_had(db, tmp_path):
     # Hermes shows a resolved workstream so Desktop's link opens it (notifier
     # #540); its brief and replies are the bot's, so Pulse still reads past it.
-    work_store = _load("conduit_push.work_store", ROOT / "work_store.py")
-    work_store.Store(tmp_path).add("workstream", title="Disk", status="done", session_id="ws")
+    _old_workstream(tmp_path, "ws")
     db.session()
     db.session("w", title="Work", pinned=0)
     db.session("ws", title="Disk", pinned=0)
@@ -2457,7 +2463,7 @@ def test_a_bots_workstreams_are_not_chats_the_person_had(db, tmp_path):
     for sid in ("w", "ws", "ws-tip", "ws-tip2"):
         db.message("user", f"from {sid}", sid=sid, at=now - 60)
     assert [row["content"] for row in hermes.recent_messages(tmp_path, exclude_chat=SID, since=0)] == ["from w"]
-    work_store.Store(tmp_path).add("workstream", title="Pulse", status="done", session_id="ws-pulse")
+    _old_workstream(tmp_path, "ws-pulse")
     db.session("ws-pulse", title="Pulse", pinned=1)  # a resolved workstream that took the home chat's name
     assert [chat.chat_id for chat in hermes.find_home_chat(tmp_path, "Pulse")] == [SID]
     assert [row["chat_id"] for row in hermes.chat_activity(tmp_path, exclude_chat=SID, since=0)] == ["w"]
@@ -2470,8 +2476,7 @@ def test_a_bots_bot_chat_is_a_chat_the_person_had(db, tmp_path):
     # person says to their bots is there, so Pulse reads it and the chats
     # that continue it, but not other hidden chats, a work update's hidden
     # turn or a workstream the Bot Chat started.
-    work_store = _load("conduit_push.work_store", ROOT / "work_store.py")
-    work_store.Store(tmp_path).add("workstream", title="Disk", status="done", session_id="ws")
+    _old_workstream(tmp_path, "ws")
     db.session()
     db.session("bot", title=" Bot Chat ", pinned=0, hidden=1)
     db.session("bot-tip", title="Bot Chat #2", pinned=0, hidden=1, parent="bot")  # compressed, found by its parent
@@ -3154,7 +3159,7 @@ def test_pulses_merged_row_markers_are_hermes_own():
 def test_pulse_tells_a_summary_by_the_same_header_as_the_other_readers():
     # Pulse matches LCM-X's header in SQL; work_coord and artifacts_index by
     # its regex. Both agree on every header LCM-X writes.
-    pattern = re.search(r'LCM_SUMMARY_HEADER = re\.compile\(r"(.*)"\)', (ROOT / "work_coord.py").read_text()).group(1)
+    pattern = re.search(r'LCM_SUMMARY_HEADER = re\.compile\(r"(.*)"\)', (ROOT / "artifacts_index.py").read_text()).group(1)
     samples = ["[Recent Summary (d0, node 342)]\nx", "[Session Arc Summary (d1, node 22)]\nx",
                "[Durable Summary (d2, node 7)]\nx", "[Depth-12 Summary (d12, node 9001)]\nx",
                "[Session Arc Summary quoted]\nx", "[Recent Summary (dx, node 1)]\nx",
@@ -3829,7 +3834,6 @@ def test_model_calls_run_in_this_profiles_secret_scope(remembering, monkeypatch)
     remembering.ctx.llm = Llm()
     assert pulse._memory_llm("instructions", "text", purpose="pulse follow-up") == ({"items": []}, 5)
     assert scope == [None, "left"]
-
 
 
 def test_pulse_calls_send_their_replys_shape_never_json_mode(remembering):

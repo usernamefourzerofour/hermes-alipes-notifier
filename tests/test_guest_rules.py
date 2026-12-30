@@ -66,7 +66,6 @@ def home(tmp_path, monkeypatch, pushed):  # noqa: F811
     for session_id in ("owner_chat", "api_priv_a", "api_priv_b", "api_shared_c"):
         _session(home, session_id)
     monkeypatch.setattr(plugin, "get_hermes_home", lambda: home)
-    monkeypatch.setattr(plugin.work_tool, "_pinned_home", home)
     _write_guests(tmp_path)
     room_rules.forget()
     yield home
@@ -547,7 +546,6 @@ def test_rooms_are_still_filtered_with_guests(ledger, monkeypatch):
                                            if e["session_id"] != "room_s"]}))
     sent = _found("owner_chat", "room_s", "api_priv_a")
     assert _kept(_search("owner_chat", sent), sent) == ["owner_chat"]
-
 
 
 # --- Fix round 1: a guest's search keeps what guest_chats.can_see shows them ------------------

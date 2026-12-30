@@ -94,7 +94,6 @@ logger = logging.getLogger(__name__)
 
 COMPRESSION = "agent.conversation_compression"
 FUNCTION = "_resolve_compress_call"
-FIELDS = ("display_kind", "display_metadata")
 _GUARD_FLAG = "__conduit_carried_display__"
 # Every load's guard on duty (on_duty, notifier#1196).
 ON_DUTY = "conduit_push_carried_display_guards"

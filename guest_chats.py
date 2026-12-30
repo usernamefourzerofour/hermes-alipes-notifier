@@ -310,9 +310,9 @@ def _plain_chat(session: dict, home: Any, workstreams: Optional[frozenset]) -> b
 
 
 def _workstream_ids(home: Any) -> frozenset:
-    from . import work_store  # a registry read, raising when it can't be read
+    from . import old_workstreams  # a registry read, raising when it can't be read
 
-    return frozenset(work_store.Store(Path(home)).session_ids())
+    return frozenset(old_workstreams.session_ids(home))
 
 
 def _profile_home(home: Any, profile: str) -> Path:

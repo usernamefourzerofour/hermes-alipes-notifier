@@ -273,9 +273,9 @@ def _skip_notice(text: str) -> str:
 # #540), and its brief and replies are the bot's, not chats the person had.
 def _workstreams(home: Path) -> str:
     try:
-        from . import work_store  # this module is also read on its own
+        from . import old_workstreams  # this module is also read on its own
 
-        return json.dumps(work_store.Store(Path(home)).session_ids())
+        return json.dumps(old_workstreams.session_ids(home))
     except Exception:  # an unreadable registry leaves nothing out
         return "[]"
 
@@ -555,4 +555,3 @@ def chain_messages(home: Path, *, chat_id: str, after_id: int, max_chars: int, l
         "AND active = 1 AND display_kind IS NULL AND " + _not_summary() + " " + (SAID if said else "") + "ORDER BY id DESC LIMIT ?"
     ), (chat_id, max_chars, after_id, limit))
     return rows[::-1]
-

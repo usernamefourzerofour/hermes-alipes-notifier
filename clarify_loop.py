@@ -38,8 +38,7 @@ from typing import Any, Callable
 from . import calls, client, notifications_clear, room_rules, turn_surface
 from .session_titles import bot_name, title as chat_title, titled
 from .events import (
-    RECOMMENDED_LABEL,
-    card_choice_labels,
+        card_choice_labels,
     chat_root,
     clarify_decision,
     clear_event,
@@ -151,21 +150,19 @@ def middleware(is_child_session: Callable[[str], bool] | None = None, **kwargs: 
         else None
     )
 
-    # A coordinated workstream's question is named by its ref (notifier issue 908).
-    from . import push_place, work_tool
+    from . import push_place
 
-    wait = work_tool.wait_title(session_id)
     push = push_event(
         "input.needed",
         identifier=event_id("input", kwargs.get("turn_id"), kwargs.get("tool_call_id"), request_id),
         session_id=session_id,
         profile=_shown_profile(),
         profile_name=bot_name(),
-        title=f"Input needed · {wait}" if wait else titled("Input needed", session_id),
+        title=titled("Input needed", session_id),
         title_label="input.needed",
-        session_title=wait or chat_title(session_id),
-        # Where the chat lives (push_place); a workstream's ref says it already.
-        place="" if wait else push_place.place(session_id, turn_id=kwargs.get("turn_id")),
+        session_title=chat_title(session_id),
+        # Where the chat lives.
+        place=push_place.place(session_id, turn_id=kwargs.get("turn_id")),
         body=question,
         decision=clarify_decision(
             request_id=request_id,
@@ -193,8 +190,6 @@ def middleware(is_child_session: Callable[[str], bool] | None = None, **kwargs: 
         # unknown grace can only burn minutes before the inevitable native
         # fallback. Use the native path immediately.
         return _native_listed(kwargs["next_call"], args, session_id, request_id, batch)
-    # Its push went: the Bot Chat's answer to a workstream's wait needs none (notifier issue 908).
-    work_tool.wait_pushed(session_id)
 
     # With alert calls on, a question left unanswered for a minute calls
     # the user (#449); any answer, from anywhere, stops it.
@@ -226,122 +221,21 @@ def middleware(is_child_session: Callable[[str], bool] | None = None, **kwargs: 
         finally:
             chat = push.get("chat") if isinstance(push.get("chat"), str) else ""
             _emit_waiting_clear(request_id, session_id, chat)
-    return keep_unanswered(result, session_id=session_id, batch=batch, request_id=request_id)
+    return result
 
 
 def _native_listed(next_call: Any, args: dict[str, Any], session_id: str, request_id: str,
                    batch: list[dict[str, Any]]) -> Any:
     """The original path alone, for a question no push went out for, on
     Conduit's "Needs you" list while it waits. Only listed: nothing polls for
-    an answer from a call here, so none is offered. One that runs out
-    unanswered stays on the list, as a pushed one does, and so does one
-    Hermes could show nowhere: no device card asks it instead."""
+    an answer from a call here, so none is offered."""
     calls.note_waiting(session_id, "question", request_id=request_id, questions=batch,
                        title=chat_title(session_id), listed_only=True)
     try:
         result = next_call(args)
     finally:
         calls.cancel_alerts(session_id, "question")
-    return keep_unanswered(result, session_id=session_id, batch=batch, request_id=request_id,
-                           ended=("timed_out", "undelivered"))
-
-
-# A question that ran out unanswered is kept as one that waits on the user
-# (work_propose's), so it stays on their Needs you list and their answer
-# comes to the chat later (Eric, 2026-11-21). The model is told in the
-# result's notice.
-KEPT_NOTICE = ("[the user didn't answer in time, so {what} on their Needs you list as {ids}: carry on with what "
-               "doesn't depend on it. Their answer will come to this chat as a message. If it stops mattering, "
-               "withdraw it with work_propose withdraw.]")
-
-
-def _unmarked_choices(labels: list[Any]) -> tuple[list[str], str]:
-    """Card labels as the choices they stand for, without the "(Recommended)"
-    mark ``payload_choice_labels`` gave the first, and that choice."""
-    choices: list[str] = []
-    recommended = ""
-    for label in labels:
-        text = str(label).strip()
-        if text.casefold().endswith(RECOMMENDED_LABEL.casefold()):
-            text = text[: -len(RECOMMENDED_LABEL)].strip()
-            recommended = recommended or text
-        choices.append(text)
-    return choices, recommended
-
-
-def keep_unanswered(result: Any, *, session_id: str, batch: list[dict[str, Any]], request_id: str,
-                    ended: tuple[str, ...] = ("timed_out",)) -> Any:
-    """``result`` with each question it left unanswered kept as a question
-    that waits on the user, when the clarify ran out (``ended``) in a
-    chat whose owner's card is the way to ask, and the bot's work tools are
-    on. Anything else is returned as it came."""
-    if not session_id or not isinstance(result, str):
-        return result
-    try:
-        parsed = json.loads(result)
-    except ValueError:
-        return result
-    if not isinstance(parsed, dict) or parsed.get("outcome") not in ended:
-        return result
-    if parsed.get("notice") in (REJECTED_ANSWER_NOTICE, REJECTED_SOME_ANSWERED_NOTICE):
-        return result  # an unsealed answer was refused: the model asks again itself
-    responses = parsed.get("responses")
-    if not isinstance(responses, list) or len(responses) != len(batch):
-        return result
-    unanswered = [entry for entry, row in zip(batch, responses)
-                  if isinstance(row, dict) and row.get("status") != "answered"]
-    if not unanswered or not _card_asks_instead(session_id):
-        return result
-    try:
-        from . import work_coord, work_questions, work_store, work_tool
-
-        home = work_tool._home()
-        if home is None or work_tool.policy(home) == "off":
-            return result
-        store = work_store.Store(home)
-        # A workstream's own waits in its chat, where the user works with it
-        # (work_questions). One run through its Bot Chat alone isn't kept: it
-        # couldn't withdraw a question of its own.
-        work = work_tool._workstream(session_id, home)[1]
-        there = work_questions.chat_of(store, work) if work is not None else ""
-        if work is not None and not there:
-            return result
-        # The Bot Chat's own questions are stored with no chat, as its
-        # work_propose stores them, so they're on its board and it can
-        # withdraw or reword them.
-        chat = there or ("" if session_id == work_tool._bot_chat_of(home) else session_id)
-        ids = []
-        waiting = [row for row in work_coord.open_questions(store) if (row.get("chat") or "") == chat]
-        for entry in unanswered:
-            text = work_coord._short(entry["question"], work_coord.PROPOSAL_CHARS)
-            # Asked again after an earlier one ran out, or past the chat's cap:
-            # the question already waiting stands for it.
-            if len(waiting) >= work_coord.PROPOSALS_SHOWN or any(
-                    work_coord._same_words(row["text"], text) for row in waiting):
-                continue
-            # The card's labels carry Hermes' "(Recommended)" mark; a kept
-            # question holds the choices themselves, the marked one as its
-            # recommendation, so a tap answers with the choice's own words.
-            choices, recommended = _unmarked_choices(entry.get("choices") or [])
-            pick = (not entry.get("multi_select")
-                    and work_coord.CHOICES_MIN <= len(choices) <= work_coord.CHOICES_MAX)
-            shown = [work_coord._short(choice, work_coord.CHOICE_CHARS) for choice in choices] if pick else []
-            ids.append(store.proposal_add(
-                [], text, chat=chat, choices=shown,
-                recommended=work_coord._short(recommended, work_coord.CHOICE_CHARS) if pick and recommended else "",
-                source="clarify", source_id=request_id))
-            waiting.append({"text": text})
-        if there:
-            work_questions.kept(store, there, ids)
-    except Exception:  # noqa: BLE001 — the timed-out result still stands
-        logger.warning("conduit_push: couldn't keep an unanswered question", exc_info=True)
-        return result
-    if not ids:
-        return result
-    what = "it stays" if len(ids) == 1 else "they stay"
-    note = (work_questions.KEPT if there else KEPT_NOTICE).format(what=what, ids=", ".join(ids))
-    parsed["notice"] = f"{parsed['notice']} {note}" if parsed.get("notice") else note
-    return json.dumps(parsed, ensure_ascii=False)
+    return result
 
 
 def _first_answer_wins(
@@ -710,12 +604,6 @@ def _card_asks_instead(session_id: str) -> bool:
 SOURCES_KEPT = 1024
 _sources: "OrderedDict[tuple[str, str], str]" = OrderedDict()
 _sources_lock = threading.Lock()
-
-
-def forget_sources() -> None:
-    """The plugin unloads: a reload reads state.db again."""
-    with _sources_lock:
-        _sources.clear()
 
 
 def _session_source(session_id: str) -> str:

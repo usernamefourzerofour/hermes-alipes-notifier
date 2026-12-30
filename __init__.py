@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import functools
 import json
 import logging
 import os
@@ -17,14 +16,14 @@ from typing import Any, Callable, Iterator
 
 from hermes_constants import get_hermes_home
 
-from . import (pulse_asks, explicit_progress, bot_chat_adopt, bot_chat_desktop, device_asks, call_tool, carried_display, carried_rows, call_watches, calls, chat_done_tool, chat_mute, chat_on_screen, clarify_loop, client, compacting_shown, compaction_skip, conduit_first, conduit_here, cron_bot_chat, cron_push_outcomes, cron_recovery_scope, cron_runs, goal_continuations,
+from . import (code_chats, pulse_asks, explicit_progress, bot_chat_adopt, bot_chat_desktop, device_asks, call_tool, carried_display, carried_rows, call_watches, calls, chat_done_tool, chat_mute, chat_on_screen, clarify_loop, client, compacting_shown, compaction_skip, conduit_first, conduit_here, cron_bot_chat, cron_push_outcomes, cron_recovery_scope, cron_runs, goal_continuations,
                desktop_selected, dictation_vocabulary, event_routes, event_routes_tool, feed_manage_tool, feed_tool, forks, guest_admissions, guest_phone_tool, guest_reminders_tool, guest_rules, health_tool, helper_holds, helper_routes, hidden_silence, hook_gap, inbox_tool, leaked_calls, link_ask_tool, link_asks, live_activity, live_steps,
                location_tool, maps_tool, memory_scan, notifications_clear, notify_tool, page_tool, phone_tool, present_tool, profile_copies, project_pins, pulse, pulse_tag,
                quiet_turns, reply_sources, reply_speed, resume_trace, review_notices,
                room_asks, room_chats, room_cleanup, room_cutoff, room_free_busy, room_identity, room_invites,
                room_memory, room_planner, room_posts, room_pushes, room_rules, room_tool, standing_notes,
                push_place, room_wakeups, session_titles, settings_tool, show_tool, thread_turns, tool_dispatch, turn_surface, voice_archive,
-               voice_recall_coord, work_tool)
+               voice_recall_coord)
 from .session_titles import bot_name as _bot_name, title as _session_title, titled as _titled
 from .client import enqueue
 from .present_store import PresentStore
@@ -79,11 +78,6 @@ def _current_profile() -> str:
 
 
 def _tool_execution(**kwargs: Any) -> Any:
-    from . import work_cells
-    return work_cells.observe(kwargs, lambda: _existing_execution(**kwargs))
-
-
-def _existing_execution(**kwargs: Any) -> Any:
     """The plugin's ``tool_execution`` middleware (the manifest declares one): a clarify
     gets a card a backgrounded device can answer (clarify_loop)."""
     return clarify_loop.middleware(is_child_session=_is_child, **kwargs)
@@ -297,11 +291,6 @@ def register(ctx: Any) -> None:
     guest_reminders_tool.register(ctx, whose=_guest_sandbox)
     # A guest's own calendar, reminders and location, from the phone they wrote on (stage 6): only in their turns.
     guest_phone_tool.register(ctx, whose=_guest_sandbox)
-    # Bot workstreams (designs/bot-mode-coordinator): a bot's Bot Chat
-    # coordinates work sessions of its own; on for every bot unless turned off.
-    work_tool.register(ctx, is_child=_is_child)
-    # Run work in Linked Rooms: the room's own work tool, in the rooms toolset; only room turns.
-    work_tool.register_room_work(ctx)
     try:
         ctx.register_hook("post_approval_response", _post_approval_response)
     except Exception:  # noqa: BLE001
@@ -398,7 +387,7 @@ def _pre_tool_call(**kwargs: Any) -> dict[str, str] | None:
     # A tool an execute_code script calls comes with no session id, only the
     # execute_code call's task: every rule below reads it as that call's chat
     # and turn (notifier#784).
-    session_id, turn_id = work_tool.code_chat(kwargs.get("session_id"), kwargs.get("turn_id"), kwargs.get("task_id"))
+    session_id, turn_id = code_chats.chat(kwargs.get("session_id"), kwargs.get("turn_id"), kwargs.get("task_id"))
     # Under the ids the call's handler gets.
     tool_dispatch.note_turn(kwargs.get("session_id"), kwargs.get("task_id"), turn_id)
     if not _is_child(kwargs.get("session_id")):
@@ -435,46 +424,33 @@ def _pre_tool_call(**kwargs: Any) -> dict[str, str] | None:
                                 kwargs.get("args"))
     if block is not None:
         return block
-    # A coordinator Bot Chat, and a fork of it, runs only what its bot's
-    # policy allows (work_tool). Fails closed once the bot has a registry.
-    block = _work_tool_block(kwargs)
-    if block is not None:
-        return block
+    # From here on the call may run: an execute_code's script calls are this chat's.
+    _quietly(code_chats.began, kwargs.get("tool_name"), kwargs.get("args"), kwargs.get("session_id"),
+             kwargs.get("turn_id"), kwargs.get("task_id"))
     if child:
         return None  # a fork: nothing on the Lock Screen, and no question of the chat's
-    # A workstream's steps are journaled for restarts.
-    _quietly(functools.partial(work_tool.step_started, _text(kwargs.get("session_id")), kwargs.get("tool_name"),
-                               kwargs.get("args"), turn_id=kwargs.get("turn_id"),
-                               tool_call_id=kwargs.get("tool_call_id")))
     _quietly(live_activity.reporter.tool_started, _text(kwargs.get("session_id")), kwargs.get("tool_name"))
     # The step the bots lists show for this chat: the tool's category only, as on the Lock Screen.
     _quietly(live_steps.step, _text(kwargs.get("session_id")),
              "input" if kwargs.get("tool_name") == "clarify" else "tool", live_activity.tool_category(kwargs.get("tool_name")))
     if kwargs.get("tool_name") != "clarify":
         return
-    # A workstream's question waits on the user too.
-    _quietly(functools.partial(work_tool.needs_you, question=True), _text(kwargs.get("session_id")), "a question")
     if _clarify_loop_active:
         # The middleware wraps the execution and pushes a richer, answerable
         # input.needed event itself; pushing here too would double-notify.
         return
-    # A coordinated workstream's question is named by its ref (notifier issue 908).
-    wait = work_tool.wait_title(_text(kwargs.get("session_id")))
-    queued = enqueue(push_event(
+    enqueue(push_event(
         "input.needed",
         identifier=event_id("input", kwargs.get("turn_id"), kwargs.get("tool_call_id")),
         session_id=_text(kwargs.get("session_id")),
         profile=_current_profile(),
         profile_name=_bot_name(),
-        title=f"Input needed · {wait}" if wait else _titled("Input needed", kwargs.get("session_id")),
+        title=_titled("Input needed", kwargs.get("session_id")),
         title_label="input.needed",
-        session_title=wait or _session_title(kwargs.get("session_id")),
+        session_title=_session_title(kwargs.get("session_id")),
         body=clarification_text(kwargs.get("args")),
-        place="" if wait else push_place.place(_text(kwargs.get("session_id")), turn_id=kwargs.get("turn_id")),
+        place=push_place.place(_text(kwargs.get("session_id")), turn_id=kwargs.get("turn_id")),
     ))
-    if queued:
-        # Its push went: the Bot Chat's answer to the wait needs none (notifier issue 908).
-        _quietly(work_tool.wait_pushed, _text(kwargs.get("session_id")))
 
 
 def _room_tool_block(kwargs: dict[str, Any]) -> dict[str, str] | None:
@@ -543,7 +519,7 @@ def _guest_tool_block(kwargs: dict[str, Any]) -> dict[str, str] | None:
 def _refuse_guests(**kwargs: Any) -> dict[str, str] | None:
     """The answer for a tool call while the plugin is gone from Hermes (turned
     off, or it didn't load again): nothing in a guest's turn runs."""
-    session_id, turn_id = work_tool.code_chat(kwargs.get("session_id"), kwargs.get("turn_id"), kwargs.get("task_id"))
+    session_id, turn_id = code_chats.chat(kwargs.get("session_id"), kwargs.get("turn_id"), kwargs.get("task_id"))
     if _owner_sent(session_id, turn_id) and not guest_rules.may_learn(kwargs.get("tool_name"), kwargs.get("args")):
         # Known since it started: nothing to read, for as long as the plugin is off. A memory or skill write still
         # is, since a Private guest's chat allows none (_guest_tool_block).
@@ -865,17 +841,6 @@ room_memory.compaction_ancestors = lambda session_id, home=None: _compaction_anc
 _ledger_warned = False
 
 
-def _work_tool_block(kwargs: dict[str, Any]) -> dict[str, str] | None:
-    try:
-        return work_tool.tool_block(_text(kwargs.get("session_id")), kwargs.get("tool_name"), kwargs.get("args"),
-                                    turn_id=kwargs.get("turn_id"), task_id=kwargs.get("task_id"),
-                                    tool_call_id=kwargs.get("tool_call_id"))
-    except Exception:  # noqa: BLE001
-        logger.warning("conduit_push: couldn't check the coordinator's policy", exc_info=True)
-        # Only a bot that has had work (on by default otherwise) is held when its check fails.
-        return {"action": "block", "message": work_tool.CHECK_FAILED} if work_tool.has_registry() else None
-
-
 def _post_tool_call(**kwargs: Any) -> None:
     if tool_dispatch.inner():
         return  # its own call's step, not one of the model's (_pre_tool_call)
@@ -883,24 +848,10 @@ def _post_tool_call(**kwargs: Any) -> None:
         _quietly_progress(lambda: explicit_progress.readiness.progress_result(get_hermes_home(), kwargs.get("session_id"),
                   kwargs.get("turn_id"), kwargs.get("task_id"), kwargs.get("tool_call_id"), kwargs.get("tool_name"),
                   kwargs.get("args"), kwargs.get("result"), kwargs.get("status")))
-    session_id, turn_id = work_tool.code_chat(kwargs.get("session_id"), kwargs.get("turn_id"), kwargs.get("task_id"))
+    session_id, turn_id = code_chats.chat(kwargs.get("session_id"), kwargs.get("turn_id"), kwargs.get("task_id"))
     if session_id != kwargs.get("session_id") or turn_id != kwargs.get("turn_id"):
         kwargs = {**kwargs, "session_id": session_id, "turn_id": turn_id}  # as _pre_tool_call reads it
-    _quietly(work_tool.code_ended, kwargs.get("tool_name"), kwargs.get("task_id"), kwargs.get("args"))
-    # A Bot Chat's quick step, a fork's too: its running time and what it returned (work_tool).
-    _quietly(work_tool.step_ran, _text(kwargs.get("session_id")), kwargs.get("turn_id"), kwargs.get("tool_name"),
-             kwargs.get("tool_call_id"), kwargs.get("result"))
-    if not forks.inside():
-        if kwargs.get("tool_name") == "clarify":
-            _quietly(work_tool.answered, _text(kwargs.get("session_id")))
-        # A Bot Chat turn that acted on its work (work_tool.check_reply).
-        _quietly(work_tool.work_called, _text(kwargs.get("session_id")), kwargs.get("turn_id"), kwargs.get("tool_name"),
-                 kwargs.get("args"), kwargs.get("result"), kwargs.get("status"))
-        _quietly(work_tool.card_shown, _text(kwargs.get("session_id")), kwargs.get("tool_name"), kwargs.get("args"),
-                 kwargs.get("result"))
-        _quietly(functools.partial(work_tool.step_ended, _text(kwargs.get("session_id")), kwargs.get("tool_name"),
-                                   tool_call_id=kwargs.get("tool_call_id"), status=kwargs.get("status"),
-                                   error_type=kwargs.get("error_type"), result=kwargs.get("result")))
+    _quietly(code_chats.ended, kwargs.get("tool_name"), kwargs.get("task_id"), kwargs.get("args"))
     # Every session counts, subagents and cron runs included (3.6).
     try:
         pulse.post_tool_call(**kwargs)
@@ -956,23 +907,11 @@ def _keep_diff(diff: dict) -> str | None:
 
 
 class _ReviewHost(show_tool.ReviewHost):
-    """Reviews kept in the root home, and the bot's Bot Chat and workstreams
-    (work_tool), for conduit_show's review cards."""
+    """Reviews kept in the root home, for conduit_show's review cards."""
 
     def store(self) -> Any:
         from . import review_store, room_identity
         return review_store.KeptReviews(room_identity.root_home(get_hermes_home()))
-
-    def in_workstream(self, session: str) -> bool:
-        # Its Bot Chat shows its reviews, unless the user is working with it in its own chat: they mark them there.
-        from . import work_questions
-        return work_tool.in_workstream(session) and not work_questions.with_user(get_hermes_home(), session)
-
-    def is_bot_chat(self, session: str) -> bool:
-        return work_tool.is_bot_chat(session)
-
-    def workstream(self, ref: str) -> bool:
-        return work_tool.owns_review(ref)
 
 
 def _review_note(session_id: str) -> str | None:
@@ -1154,7 +1093,6 @@ def _post_llm_call(**kwargs: Any) -> None:
     calls.note_scheduled_run(session_id, kwargs.get("task_id"))
     # A room turn that replied read its owner's answers (room_asks), heard once on_session_end says it didn't fail.
     _quietly(room_asks.replied, session_id, isinstance(response, str) and bool(response.strip()))
-    _quietly(work_tool.room_turn_replied, session_id, isinstance(response, str) and bool(response.strip()))
     _quietly(link_ask_tool.replied, session_id, isinstance(response, str) and bool(response.strip()))
     # The Lock Screen's end waits for on_session_end too: this hook also runs
     # for a failed turn, and the first end the phone gets is the one it keeps.
@@ -1165,14 +1103,6 @@ def _post_llm_call(**kwargs: Any) -> None:
     # nothing to tell the phone. A follow-up, a brief or a report's items are
     # news for the user, so they go like any reply.
     pulse_turn = pulse.is_pulse_turn(session_id, kwargs.get("turn_id"))
-    # A workstream's turn tells its coordinator (work_tool), whose reply is
-    # the one push.
-    workstream = _work_turn_ended(session_id, response)
-    # A handoff wake this Bot Chat's turn carried is now acknowledged (W13).
-    _quietly(work_tool.handoff_turn_ended, session_id)
-    if not workstream and not pulse_turn:
-        # A Bot Chat reply that shows work cards from a turn that started nothing (work_claims).
-        _quietly(work_tool.check_reply, session_id, kwargs.get("turn_id"), response)
     # A script's, one-shot's or Kanban worker's turn is quiet, unless it
     # wrote its push with conduit_notify (taken whatever happens, so it never
     # rides a later turn's reply).
@@ -1180,13 +1110,11 @@ def _post_llm_call(**kwargs: Any) -> None:
     headline = notify_tool.take(session_id, kwargs.get("turn_id"))
     # Hermes' line for a turn its compaction ended before the model ran
     # (compaction_skip) is no news either.
-    quiet = (workstream or is_silent_response(response) or compaction_skip.notice(response) == compaction_skip.SKIPPED_DETAIL
+    quiet = (is_silent_response(response) or compaction_skip.notice(response) == compaction_skip.SKIPPED_DETAIL
              or cron_runs.quiet(session_id, kwargs.get("task_id"), response, delivered=True)
              or (pulse_turn and not pulse.pushes(session_id, kwargs.get("turn_id"), response))
              or _member_room_turn(session_id) or _lead_routing(kwargs.get("turn_id"))
              or (not headline and _room_keeps_reply(session_id))
-             or _waits_only_turn(kwargs.get("turn_id"))
-             or (not headline and _peer_turn(kwargs.get("turn_id")))
              or (automation and not headline)
              or (not headline and _progress_quiet(session_id, kwargs.get("turn_id")))
              # A guest's turn (guest access): the guest hears its reply, not the owner.
@@ -1260,14 +1188,14 @@ def _post_llm_call(**kwargs: Any) -> None:
     turn_id = kwargs.get("turn_id")
     if not isinstance(turn_id, str) or not turn_id:
         _finish_ready(session_id, ready, send, kwargs.get("task_id"), unnamed=True)
-        if not pulse_turn and not workstream and not automation:
+        if not pulse_turn and not automation:
             _hold_unnamed_end(session_id)
         return
     key = (session_id, turn_id)
     # A Hermes that never reports the turn's end still gets its reply out,
     # and its Live Activity ended (a Pulse turn never started one).
     timer = _later(READY_GRACE_S, lambda: _turn_end_missed(session_id, turn_id,
-                                                           live=not pulse_turn and not workstream and not automation))
+                                                           live=not pulse_turn and not automation))
     home = _turn_home()
     with _pending_lock:
         earlier = _pending_ready.pop(key, None)
@@ -1352,14 +1280,6 @@ def _progress_quiet(session_id: str, turn_id: Any) -> bool:
     except Exception:  # unknown eligibility metadata keeps normal notifications
         explicit_progress.readiness.clear()
         logger.debug("conduit_push: readiness lookup failed", exc_info=True)
-        return False
-
-
-def _work_turn_ended(session_id: str, response: Any) -> bool:
-    try:
-        return work_tool.turn_ended(session_id, response)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.warning("conduit_push: couldn't record a workstream's turn", exc_info=True)
         return False
 
 
@@ -1702,7 +1622,6 @@ def _unload() -> None:
     explicit_progress.readiness.clear()
     calls.stop()
     pulse.stop()
-    work_tool.stop()
     bot_chat_adopt.stop()
     room_memory.uninstall()
     voice_recall_coord.uninstall()
@@ -2082,7 +2001,6 @@ def _on_session_end(**kwargs: Any) -> None:
     if forks.inside():
         # Only when it started is forgotten, as for any turn's end (pre_llm_call).
         _quietly(pulse.turn_ended, session_id, kwargs.get("turn_id"))
-        _quietly(work_tool.fork_ended, session_id)
         return
     if _is_child(session_id):
         return
@@ -2091,18 +2009,9 @@ def _on_session_end(**kwargs: Any) -> None:
     calls.note_scheduled_run(session_id, kwargs.get("task_id"), ended=True)
     _note_turn_ended(session_id)
     _quietly(live_steps.ended, session_id)
-    # Its turn is over: the screen is free for the bot's other chats.
-    _quietly(work_tool.screen_turn_ended, session_id)
     _end_parent_turn(session_id)
     _drop_unnamed_end(session_id)
     routing = _lead_routing(kwargs.get("turn_id"), end=True)
-    _waits_only_turn(kwargs.get("turn_id"), end=True)
-    # The work a failed answer to a work update was about, read before its note is dropped.
-    work = _work_place(session_id, kwargs.get("turn_id"))
-    _quietly(work_tool.forget_update_turn, kwargs.get("turn_id"))
-    # A workstream's turn is settled with its reply, or as failed, and its
-    # coordinator told (work_tool); a failed one sends no push of its own.
-    workstream = _work_turn_finished(session_id, kwargs)
     # The key the turn wrote with conduit_notify: a failure replaces that
     # notification too, so a "Report in progress" doesn't outlive it.
     pulse_turn = pulse.is_pulse_turn(session_id, kwargs.get("turn_id"))
@@ -2120,12 +2029,11 @@ def _on_session_end(**kwargs: Any) -> None:
     # A room turn's owner's answers are heard when it answered; a failed or stopped one, or one Hermes doesn't say
     # (its held reply is dropped too), is framed with them again.
     _quietly(room_asks.ended, lambda: PresentStore(get_hermes_home()), session_id, answered)
-    _quietly(_room_work_ended, session_id, answered)
     _quietly(_link_asks_ended, session_id, answered)
     automation = _automation_turn(kwargs.get("platform"), session_id)
-    if not pulse_turn and ((not workstream and not automation) or _has_live_turn(session_id)):
-        # A Pulse turn, a workstream's or a script's never started a Live Activity, so there is none to end,
-        # unless its start couldn't tell it was one (the work registry unreadable, or its id not yet recorded).
+    if not pulse_turn and (not automation or _has_live_turn(session_id)):
+        # A Pulse turn or a script's never started a Live Activity, so there is none to end,
+        # unless its start couldn't tell it was one (its id not yet recorded).
         _quietly(live_activity.reporter.turn_ended, session_id,
                  "done" if answered else "stopped" if kwargs.get("interrupted") else "failed")
     if answered:
@@ -2157,11 +2065,6 @@ def _on_session_end(**kwargs: Any) -> None:
     if pulse_turn:
         # Pulse records its own failures (``pulse status``).
         return
-    if workstream:
-        # The Bot Chat's reply to the work update is the one push, and a
-        # call the user asked for on it still rings.
-        calls.turn_ended(session_id, "failed", profile=_current_profile(), fallback=None)
-        return
     if (cron_runs.quiet(session_id, kwargs.get("task_id"), delivered=True, failure=True)
             or _member_room_turn(session_id) or routing or automation or _chat_muted(session_id)
             or _guest_turn(session_id, turn_id=kwargs.get("turn_id") or _latest_turn(session_id))):
@@ -2179,7 +2082,7 @@ def _on_session_end(**kwargs: Any) -> None:
     # A failure in a room this Hermes hosts opens the room, as its reply does.
     room = _home_room(session_id)
     room_title = room[1] if room else ""
-    where = "" if room else push_place.place(session_id, task_id=kwargs.get("task_id"), work=work)
+    where = "" if room else push_place.place(session_id, task_id=kwargs.get("task_id"))
     _note_failure_push(session_id, kwargs.get("turn_id"), where)
     failed = push_event(
         "turn.failed",
@@ -2466,10 +2369,8 @@ def _drop_muted_approval(session_key: str, named: str) -> None:
 
 
 def _approval_turn(kwargs: dict[str, Any]) -> str:
-    """The session whose turn an approval holds up, "" when Hermes names none:
-    a workstream's own for one its delegate agent asks (notifier issue 1897)."""
-    session_id = _text(kwargs.get("session_id"))
-    return (work_tool.agent_chat(session_id, _child_root(session_id)) if session_id else "") or session_id
+    """The session whose turn an approval holds up, "" when Hermes names none."""
+    return _text(kwargs.get("session_id"))
 
 
 # A chat's own route on this host, which names the session it was made for.
@@ -2507,8 +2408,6 @@ def _owner_approval(kwargs: dict[str, Any]) -> None:
     turn_session = _approval_turn(kwargs)
     wait_session = turn_session or session_id
     chat = _approval_chat(kwargs)
-    _quietly(work_tool.needs_you, wait_session, description)
-    _quietly(work_tool.steps_wait, wait_session, _approval_named(kwargs))
     # The event id deliberately excludes `id(kwargs)`: CPython recycles ids, so
     # a later, distinct approval with the same session/pattern/command could
     # collide and be silently deduped by the relay for 24h. `turn_id` (forwarded
@@ -2529,10 +2428,6 @@ def _owner_approval(kwargs: dict[str, Any]) -> None:
     _remember_approval_routing(
         session_id, _root if _root and _root != session_id and _event_session_key(_root) else "",
         room[0] if room else "", _approval_named(kwargs), lambda: list_waiting())
-    # A coordinated workstream's is named by its ref, as the Bot Chat's work
-    # (notifier issue 908): this push is how the user hears of it.
-    wait = "" if room_title else work_tool.wait_title(wait_session)
-    named = room_title or wait
     event = push_event(
         "approval.needed",
         identifier=event_id("approval", session_id, turn_id, kwargs.get("pattern_key"), kwargs.get("command")),
@@ -2540,12 +2435,11 @@ def _owner_approval(kwargs: dict[str, Any]) -> None:
         stored_session_id=chat,
         profile=_current_profile(),
         profile_name=_bot_name(),
-        title=f"Approval needed · {named}" if named else _titled("Approval needed", session_id),
+        title=f"Approval needed · {room_title}" if room_title else _titled("Approval needed", session_id),
         title_label="approval.needed",
-        session_title=named or _session_title(session_id),
+        session_title=room_title or _session_title(session_id),
         room={"id": room[0]} if room else None,
-        # A workstream's ref already says where it is.
-        place="" if named else push_place.place(wait_session, turn_id=turn_id),
+        place="" if room_title else push_place.place(wait_session, turn_id=turn_id),
         # No description: the phone writes the generic line in its language.
         body=description,
         # Attach the structured card so Conduit can render an answerable
@@ -2567,9 +2461,6 @@ def _owner_approval(kwargs: dict[str, Any]) -> None:
     def push() -> None:
         nonlocal queued
         queued = enqueue(event)
-        if queued:
-            # Its push went: the Bot Chat's answer to the wait needs none (notifier issue 908).
-            _quietly(work_tool.wait_pushed, wait_session)
 
     def push_late() -> None:
         push()
@@ -2678,7 +2569,6 @@ def _post_approval_response(**kwargs: Any) -> None:
                 again = current[2].get(others[-1]) if current is not None else None
             if again is not None:
                 _quietly(again)
-        _quietly(work_tool.steps_resume, _approval_turn(kwargs) or session_key, named)
         return
     if not notified and _approval_route(kwargs)[0] != "owner":
         return
@@ -2687,10 +2577,6 @@ def _post_approval_response(**kwargs: Any) -> None:
         _quietly(_emit_approval_clear, session_key, session_id)
     _quietly(live_activity.reporter.thinking, session_id or session_key)
     _quietly(live_steps.step, _text(kwargs.get("session_id")) or session_key, "thinking")
-    wait_session = _approval_turn(kwargs) or session_key
-    _quietly(work_tool.answered, wait_session)
-    if kwargs.get("surface") != "smart":  # nor did the chat wait on a smart verdict's (_pre_approval_request)
-        _quietly(work_tool.steps_resume, wait_session, _approval_named(kwargs))
 
 
 def _child_root(session_id: Any) -> str:
@@ -2722,8 +2608,6 @@ def _post_api_request(**kwargs: Any) -> None:
         return
     usage = kwargs.get("usage")
     if isinstance(usage, dict):
-        from . import work_routes
-        _quietly(work_routes.api, Path(get_hermes_home()), session_id, kwargs)
         _quietly(live_activity.reporter.context_used, session_id, usage.get("prompt_tokens"),
                  kwargs.get("context_length"))
     # The reply's speed (reply_speed.py): this call's tokens and writing time
@@ -2747,40 +2631,11 @@ def _pulse_note(session_id: str, turn_id: Any, user_message: Any) -> str | None:
         return None
 
 
-def _work_turn_started(session_id: str) -> bool:
-    try:
-        return work_tool.turn_started(session_id)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: couldn't record a workstream's turn start", exc_info=True)
-        return False
-
-
-def _work_turn_finished(session_id: str, kwargs: dict[str, Any]) -> bool:
-    try:
-        return work_tool.turn_finished(session_id, failed=kwargs.get("failed") is True,
-                                       interrupted=bool(kwargs.get("interrupted")),
-                                       progress_turn=kwargs.get("turn_id") if kwargs.get("completed") is True
-                                       and kwargs.get("failed") is False else None)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: couldn't settle the workstream's turn", exc_info=True)
-        return False
-
-
 def _has_live_turn(session_id: Any) -> bool:
     try:
         return isinstance(session_id, str) and live_activity.reporter.has_running_turn(session_id)
     except Exception:  # noqa: BLE001
         return False
-
-
-def _work_place(session_id: Any, turn_id: Any) -> str:
-    """The work a turn's answer to a work update was about, "" when it can't be
-    read: a push is named without it (notifier#1170), never dropped."""
-    try:
-        return work_tool.update_place(session_id, turn_id)
-    except Exception:  # noqa: BLE001
-        logger.debug("conduit_push: couldn't read the work a turn reported on", exc_info=True)
-        return ""
 
 
 def _quietly_progress(function: Any) -> None:
@@ -2865,10 +2720,6 @@ def _subagent_start(**kwargs: Any) -> None:
                 _child_parents[child] = parent
     # It shows under its parent's running turn, for a chat opened in another app (live_steps).
     _quietly(live_steps.agent_started, _text(kwargs.get("parent_session_id")), child, kwargs.get("child_goal"))
-    # One a workstream started keeps it working past its own turn's end. An agent that started
-    # it goes by the id it started with, which a compaction moved.
-    _quietly(work_tool.agent_started, child, _child_root(kwargs.get("parent_session_id")),
-             _text(kwargs.get("child_subagent_id")))
 
 
 def _subagent_stop(**kwargs: Any) -> None:
@@ -2895,7 +2746,6 @@ def _subagent_stop(**kwargs: Any) -> None:
         with _owner_turns_lock:
             _owner_children.difference_update((reported, child))
     parent = _text(kwargs.get("parent_session_id"))
-    _quietly(work_tool.agent_stopped, reported if child else "", parent)
     if child:
         _quietly(live_steps.agent_ended, reported)
     # A subagent that ends inside the turn that started it (delegate_task
@@ -3119,8 +2969,6 @@ def _turn_start_hidden(platform: Any, session_id: str, turn_id: Any, user_messag
             return True
         if _automation_turn(platform, session_id):
             return True
-        if work_tool.is_workstream(session_id):
-            return True
         if turn_surface.woken(session_id):
             return True
         if _member_room_turn(session_id):
@@ -3180,15 +3028,6 @@ def _pre_llm_call(**kwargs: Any) -> dict[str, str] | None:
         # Pulse holds a fork of its home chat as it holds the chat's turns:
         # only one that started after its attempt (pulse._held_home_turn).
         _quietly(pulse.note_started, session_id, kwargs.get("turn_id"))
-    from . import work_prereqs
-    if not child and not forks.inside() and work_prereqs.defer(work_tool._home(),kwargs):
-        return {'action':'block','message':'[SILENT]'}
-    if not child and not forks.inside() and work_tool.work_runtime.routine_ack(
-            work_tool._home(),session_id,kwargs.get('user_message')):
-        return {'action':'block','message':'[SILENT]'}
-    if not child and not forks.inside() and work_tool.work_runtime.peer_receipt(
-            work_tool._home(),session_id,kwargs.get('user_message')):
-        return {'action':'block','message':'[SILENT]'}
     pulse_note = None if child else _pulse_note(session_id, kwargs.get("turn_id"), kwargs.get("user_message"))
     if (session_id and not child and not forks.inside()
             and _has_user_message(kwargs.get("user_message"))
@@ -3206,24 +3045,15 @@ def _pre_llm_call(**kwargs: Any) -> dict[str, str] | None:
     if not child:
         _note_turn_start(kwargs.get("turn_id"))
         _note_lead_routing(session_id, kwargs.get("turn_id"), kwargs.get("user_message"))
-        # The ask a Bot Chat's quick steps hand on to a workstream (work_tool).
-        _quietly(work_tool.note_turn_ask, session_id, kwargs.get("turn_id"), kwargs.get("user_message"))
-        # A work update of waits only, whose answer sends no push (notifier issue 908).
-        _quietly(work_tool.note_wait_wake, session_id, kwargs.get("turn_id"), kwargs.get("user_message"))
-        # Which work a work update is about, for its answer's push to say (push_place).
-        _quietly(work_tool.note_update_turn, session_id, kwargs.get("turn_id"), kwargs.get("user_message"))
         _start_parent_turn(session_id, kwargs.get("turn_id"))
         _drop_unnamed_end(session_id)
         if not forks.inside():
-            # Every chat's turn, a workstream's too, has a step the bots lists can show (live_steps).
+            # Every chat's turn has a step the bots lists can show (live_steps).
             # The home lookup inside _quietly too: a hook never breaks the turn (issue 1104).
             _quietly(lambda: live_steps.started(get_hermes_home(), session_id))
-        # A workstream's hidden turn shows no Lock Screen progress, as Pulse's
-        # doesn't; one that starts after its row settled (a follow-up queued
-        # behind the last turn) puts it back to running.
         if _automation_turn(kwargs.get("platform"), session_id):
             _note_automation_session(session_id)
-        elif not _work_turn_started(session_id):
+        else:
             _quietly(live_activity.reporter.turn_started, session_id)
         # A voice chat archived when its call ended is in use again (#1124).
         try:
@@ -3239,8 +3069,6 @@ def _pre_llm_call(**kwargs: Any) -> dict[str, str] | None:
     # left out (standing_notes, notifier#1476).
     told = _told(kwargs.get("conversation_history"))
     steps = [
-        ("prerequisites", None if child or forks.inside() else (lambda: work_prereqs.context(work_tool._home(),session_id))),
-        ("lost_jobs", None if child or forks.inside() else (lambda: work_tool.work_runtime.lost_note(work_tool._home(), session_id))),
         ("outcome", None if child else (lambda: calls.outcome_note(session_id))),
         ("turn_surface", None if child else (lambda: _turn_surface_note(kwargs.get("platform"), kwargs.get("user_message"), session_id))),
         ("voice", lambda: _voice_persona_note(kwargs.get("conversation_history"))),
@@ -3254,13 +3082,6 @@ def _pre_llm_call(**kwargs: Any) -> dict[str, str] | None:
         ("own_room", lambda: _own_room_note(session_id, kwargs.get("user_message"))),
         # What linked people answered this chat's asks since (link_ask_tool), once.
         ("link_answers", None if child else (lambda: _link_answers_note(session_id))),
-        # Same-session direction before the work board, including on automatic worker turns.
-        ("direction", None if child or forks.inside() else (lambda: work_tool.work_intent.note(
-            work_tool._home(),session_id,kwargs.get('conversation_history')))),
-        # A coordinator Bot Chat's open work (work_tool).
-        ("work_digest", None if child else (lambda: _work_digest(session_id, told, kwargs.get("conversation_history")))),
-        # Another chat's own questions that still wait on the user (work_tool).
-        ("asked", None if child else (lambda: _asked_note(session_id, turn_surface.turn_entry(session_id) == "spoken"))),
         # Checklist cards the user ticked in Conduit since (checklist_store), once.
         ("checklist", None if child else (lambda: _checklist_note(session_id))),
         # Interactive cards the user changed in Conduit since (card_state_store), once.
@@ -3397,7 +3218,7 @@ def _tap_note(session_id: str, user_message: Any) -> str | None:
         from . import card_actions
 
         return card_actions.TapStore(get_hermes_home()).note(
-            session_id, user_message, forward=lambda ref, text: work_tool.forward_review(session_id, ref, text))
+            session_id, user_message)
     except Exception:  # noqa: BLE001 — a hook must never break the turn
         logger.debug("conduit_push: card tap note failed", exc_info=True)
         return None
@@ -3431,23 +3252,6 @@ def _told(history: Any) -> standing_notes.Told:
     except Exception:  # noqa: BLE001 — a hook must never break the turn; every note is told
         logger.debug("conduit_push: couldn't read the replayed context", exc_info=True)
         return standing_notes.never_told
-
-
-def _work_digest(session_id: str, told: standing_notes.Told = standing_notes.never_told,
-                 history: Any = None) -> str | None:
-    try:
-        return work_tool.digest(session_id, told=told, history=history)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: work digest failed", exc_info=True)
-        return None
-
-
-def _asked_note(session_id: str, spoken: bool) -> str | None:
-    try:
-        return work_tool.asked_note(session_id, spoken)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: asked note failed", exc_info=True)
-        return None
 
 
 def _link_asks_ended(session_id: str, answered: bool) -> None:
@@ -3549,7 +3353,7 @@ def _guest_search(kwargs: dict[str, Any], result: Any, home: Any, profile: Any) 
     nothing."""
     try:
         # An execute_code script's search is its chat's (_pre_tool_call).
-        session_id, turn_id = work_tool.code_chat(kwargs.get("session_id"), kwargs.get("turn_id"),
+        session_id, turn_id = code_chats.chat(kwargs.get("session_id"), kwargs.get("turn_id"),
                                                   kwargs.get("task_id"))
         kwargs = {**kwargs, "session_id": session_id, "turn_id": turn_id}
     except Exception:  # noqa: BLE001 — as the hook named it; the task id is still one of its ids
@@ -3576,8 +3380,7 @@ def _search_unchecked(**kwargs: Any) -> str | None:
 
 
 def _transform_llm_output(**kwargs: Any) -> str | None:
-    """A reply with its work links as the plugin writes them (work_tool.
-    mend_links), the line for what its turn added to Pulse (pulse_tag), and
+    """A reply with the line for what its turn added to Pulse (pulse_tag), and
     a room reply with credential-shaped text replaced; None leaves the reply
     as it is."""
     text = kwargs.get("response_text")
@@ -3589,12 +3392,7 @@ def _transform_llm_output(**kwargs: Any) -> str | None:
         if _in_room_with_others(session_id, kwargs.get("platform")):
             return None
         return _pulse_lined("", session_id, kwargs.get("turn_id"), kwargs.get("platform")) or None
-    try:
-        mended = work_tool.mend_links(text)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: couldn't check a reply's work links", exc_info=True)
-        mended = None
-    reply = mended or text
+    reply = text
     session_id = _text(kwargs.get("session_id"))
     if not _in_room_with_others(session_id, kwargs.get("platform")):
         rescued = _rescued_shows(reply, session_id, kwargs.get("turn_id"))
@@ -3617,10 +3415,10 @@ def _transform_llm_output(**kwargs: Any) -> str | None:
 
 def _pulse_tag_note(session_id: str, turn_id: Any, message: Any, platform: Any) -> str | None:
     """What a turn whose message holds "@pulse" is told (pulse_tag.start),
-    and the tag kept for the reply's line. Not a workstream's turn or an
+    and the tag kept for the reply's line. Not an
     automation's: their messages are written for them, and one that quotes
     the user's tag would add it twice."""
-    if _automation_turn(platform, session_id) or work_tool.is_workstream(session_id):
+    if _automation_turn(platform, session_id):
         return None
     if "@pulse" in str(message).lower() and _guest_turn(session_id, turn_id=turn_id):
         return None  # Pulse is the owner's
@@ -3659,8 +3457,6 @@ def _pulse_lined(text: str, session_id: str, turn_id: Any, platform: Any) -> str
 def _rescued_shows(text: str, session_id: str, turn_id: Any = None) -> str | None:
     """The reply with each conduit_show call it wrote out as text shown, and
     the board's line in its place (leaked_calls); None when it wrote none.
-    Its review becomes the next round of the workstream's, when the call's
-    Markdown names the files of the review the plugin built (work_tool).
     A call that shows nothing leaves its Markdown, or nothing. Each runs as a
     real call, through Hermes' dispatch (tool_dispatch): every plugin's
     pre_tool_call hook may refuse it, this one's rules included (Pulse's, the
@@ -3704,16 +3500,9 @@ def _shown_in_place(args: dict, session_id: str, written: str, turn_id: Any = No
     args = dict(args)
     written_args = args
     # Only Markdown (and a title): a call's screen text, or a review's files.
-    if not args.get("cards") and args.get("from_work") is None and set(args) <= {"title", "markdown"}:
-        try:
-            ref = work_tool.review_naming(session_id, written)
-        except Exception:  # noqa: BLE001
-            ref = None
-        if ref:
-            args = {"title": args.get("title") or "", "from_work": ref}
-        else:
-            # Markdown alone is for a call's screen: in a chat it's the reply.
-            return args["markdown"] if isinstance(args.get("markdown"), str) else ""
+    if not args.get("cards") and set(args) <= {"title", "markdown"}:
+        # Markdown alone is for a call's screen: in a chat it's the reply.
+        return args["markdown"] if isinstance(args.get("markdown"), str) else ""
     try:
         # Kept for the coordinator by _post_tool_call, as a made call is.
         answer = tool_dispatch.run_json(leaked_calls.SHOW, args, session_id=session_id, turn_id=turn_id)
@@ -3795,7 +3584,6 @@ def _room_framing(session_id: str, platform: Any = None, prompt: Any = None) -> 
     child = _is_child(session_id)
     if not child:
         _quietly(room_asks.begin, lambda: PresentStore(get_hermes_home()), session_id)
-        _quietly(_room_work_ended, session_id, None)
     try:
         home = get_hermes_home()
     except Exception:  # noqa: BLE001
@@ -3857,16 +3645,7 @@ def _room_framing(session_id: str, platform: Any = None, prompt: Any = None) -> 
                                                                             session_id))
         except Exception:  # noqa: BLE001 — the answers wait for the next turn
             _warn_room_once("asks", "conduit_push: couldn't read the answers to session %s's asks", session_id)
-        try:
-            # What the room's work reported since (Run work), once.
-            framing += "".join(f"\n- {line}" for line in work_tool.frame_room(home, turn.room_id, session_id))
-        except Exception:  # noqa: BLE001 — the lines wait for the next turn
-            _warn_room_once("work", "conduit_push: couldn't read what room %s's work reported", turn.room_id)
     return framing
-
-
-def _room_work_ended(session_id: str, answered: Any) -> None:
-    work_tool.room_turn_ended(get_hermes_home(), session_id, answered)
 
 
 _room_warned: set[tuple[str, str]] = set()
@@ -3896,7 +3675,7 @@ def _turn_surface_note(platform: Any, message: Any, session_id: str = "") -> str
         return None
     # Sent from the user's computer: the phone shows the turn's card too,
     # started by the relay (hermes-conduit #3605). Only a turn whose card
-    # the reporter follows (not Pulse's, a workstream's or a script's).
+    # the reporter follows (not Pulse's or a script's).
     if turn_surface.turn_surface(session_id) in turn_surface.COMPUTER_SURFACES:
         _quietly(_start_card_on_phone, session_id)
     # The phone's state goes only with a turn Conduit sent, when the user
@@ -3932,28 +3711,6 @@ def _note_lead_routing(session_id: str, turn_id: Any, user_message: Any) -> None
         _routing_turns[turn_id] = None
         while len(_routing_turns) > MAX_TURN_STARTS:
             _routing_turns.pop(next(iter(_routing_turns)))
-
-
-def _waits_only_turn(turn_id: Any, *, end: bool = False) -> bool:
-    """Whether this Bot Chat turn answers a work update that only says a
-    workstream waits on the user (work_tool.note_wait_wake): the
-    workstream's own approval or question push told them, so this answer
-    sends none (notifier issue 908)."""
-    try:
-        return work_tool.waits_only_turn(turn_id, end=end)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        return False
-
-
-def _peer_turn(turn_id: Any) -> bool:
-    """Whether this Bot Chat turn answers a work update that is only another
-    bot's (its ask, its note, or work done for its ask): that bot tells the
-    user, so this answer sends no push unless it wrote one with
-    conduit_notify (notifier issue 1682)."""
-    try:
-        return work_tool.peer_turn(turn_id)
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        return False
 
 
 def _lead_routing(turn_id: Any, *, end: bool = False) -> bool:

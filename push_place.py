@@ -1,10 +1,9 @@
 """Where a push comes from, beyond its chat's title (Fabrice asked, 2026-11-29):
-the scheduled job a run belongs to, the workstreams a Bot Chat's answer to a
-work update reports on, else the project its chat's folder is in.
+the scheduled job a run belongs to, else the project its chat's folder is in.
 
 Conduit writes it into the notification's title with the chat's title
 (NotificationCopy.chatTitle), with Chat names or Full previews, so a push
-says at a glance "Daily digest", "W3 · Fix the export" or "Conduit · Fix the
+says at a glance "Daily digest" or "Conduit · Fix the
 login bug". It's content, sealed with the rest (e2e.INNER_FIELDS); a redacted
 or content-free push drops it, and the relay's plain copy shows it with the
 same levels as the chat's title. Conduit for desktop reads the same line with
@@ -20,7 +19,7 @@ import os
 from pathlib import Path
 from typing import Any, Optional
 
-from . import cron_runs, session_titles, work_tool
+from . import cron_runs, session_titles
 
 logger = logging.getLogger(__name__)
 
@@ -28,15 +27,11 @@ logger = logging.getLogger(__name__)
 MAX_CHARS = 60
 
 
-def place(session_id: Any, *, task_id: Any = None, turn_id: Any = None, job: Optional[str] = None,
-          work: Optional[str] = None) -> str:
+def place(session_id: Any, *, task_id: Any = None, turn_id: Any = None, job: Optional[str] = None) -> str:
     """The place of a push about ``session_id``'s turn: its scheduled job's
-    name, else the work a Bot Chat's answer reports on (``turn_id``, noted by
-    work_tool.note_update_turn, or ``work`` when it was read before the note
-    was dropped), else its project's name; "" when none."""
+    name, else its project's name; "" when none."""
     try:
         found = (job_name(job or cron_runs.job_id(session_id, task_id))
-                 or (work if work is not None else work_tool.update_place(session_id, turn_id))
                  or project_name(session_id))
     except Exception:  # noqa: BLE001 — a push never fails on its place
         logger.debug("conduit_push: couldn't work out a push's place", exc_info=True)

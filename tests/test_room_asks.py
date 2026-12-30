@@ -61,9 +61,6 @@ def exchange(store, installation=PHONE, features=("room-asks",), results=()):
     return store.exchange({"installation_id": installation, "features": list(features), "results": list(results)})
 
 
-WOKEN = []   # (prompt id, room) for each ask the tool left waiting, watched for its answer
-
-
 def call(store, sleeper, pushes, args=ASK, *, session_id=ROOM_SESSION, turn=TURN, share="ask", tools="talk",
          is_child=lambda _: False):
     choices = room_choices.RoomChoices(share=share, tools=tools)
@@ -73,8 +70,7 @@ def call(store, sleeper, pushes, args=ASK, *, session_id=ROOM_SESSION, turn=TURN
 
     return json.loads(asks.handle(args, session_id=session_id, is_child=is_child, room_turn=room_turn,
                                   choices=lambda _turn: choices, room_name=lambda _room: "Zoo trip", store=store,
-                                  push=pushes.append, sleep=sleeper.sleep, monotonic=sleeper.monotonic,
-                                  wake=lambda prompt_id, turn: WOKEN.append((prompt_id, turn.room_id))))
+                                  push=pushes.append, sleep=sleeper.sleep, monotonic=sleeper.monotonic))
 
 
 def answer_while_waiting(store, sleeper, outcome, after=5.0, **result):
@@ -132,20 +128,10 @@ def test_no_conduit_that_can_is_refused_with_what_to_say(store, sleeper, pushes)
     assert pushes == [] and store.status() == []
 
 
-def test_an_ask_left_waiting_is_watched_so_its_answer_starts_a_turn(store, sleeper, pushes):
-    exchange(store)
-    WOKEN.clear()
-    answer = call(store, sleeper, pushes)
-    assert answer["status"] == "waiting" and "a turn of yours in this room starts with their answer" in answer["note"]
-    assert WOKEN == [(answer["id"], "zoo-trip")]
-
-
 def test_the_answer_within_the_wait_comes_back(store, sleeper, pushes):
     exchange(store)
     answer_while_waiting(store, sleeper, "confirmed")
-    WOKEN.clear()
     answer = call(store, sleeper, pushes)
-    assert WOKEN == [], "answered in this turn: nothing to wake it for"
     assert answer["status"] == "confirmed" and "share exactly" in answer["note"].lower()
     assert sleeper.now < asks.WAIT_S
     # Heard once its turn replies: the next turn isn't told again.
@@ -533,8 +519,7 @@ def test_a_local_member_session_hermes_hasnt_titled_is_answered_quietly(store, s
     with caplog.at_level("WARNING", logger="hermes.plugins.conduit_push"):
         answer = json.loads(asks.handle(ASK, session_id=ROOM_SESSION, room_turn=untitled,
                                         choices=lambda _: room_choices.RoomChoices(), store=store,
-                                        push=pushes.append, sleep=sleeper.sleep, monotonic=sleeper.monotonic,
-                                  wake=lambda prompt_id, turn: WOKEN.append((prompt_id, turn.room_id))))
+                                        push=pushes.append, sleep=sleeper.sleep, monotonic=sleeper.monotonic))
     assert answer["error"] == "unavailable" and "can't share that" in answer["note"]
     assert caplog.records == []
 

@@ -169,98 +169,6 @@ def _plugin_functions_where_the_work_tools_look(request, monkeypatch):
             monkeypatch.setattr(package, name, lambda *a, _name=name, **k: getattr(own, _name)(*a, **k), raising=False)
 
 
-# How work runs when nobody chose otherwise (work_passive.DEFAULT). Every other test runs the new way, as a bot of
-# Conduit 2.8.0 and later does. Whole modules, then single tests.
-_EARLIER = {
-    "test_work_rejoin": None,
-    "test_work_event_wait": None,
-    "test_worker_ask": None,
-    "test_answer_receipts": None,
-    "test_work_evidence": None,
-    "test_work_decisions": None,
-    "test_work_replay": None,
-    "test_work_watch": None,
-    "test_work": {
-        "test_a_calls_job_continued_after_its_session_compacted_is_still_followed",
-        "test_a_calls_job_with_no_coordinator_is_answered_as_any_chat",
-        "test_a_compacted_workstream_is_followed_to_its_new_id",
-        "test_a_new_turn_with_no_id_starts_unmarked",
-        "test_a_reply_that_says_on_it_over_old_work_from_a_turn_with_no_call_wakes_the_bot_chat",
-        "test_a_reply_the_check_couldnt_read_skips_waking_the_bot_chat",
-        "test_a_reply_the_check_reads_as_a_pointer_wakes_nothing",
-        "test_a_turn_that_only_listed_or_read_its_work_is_still_checked",
-        "test_a_work_call_that_was_refused_doesnt_count_as_acting",
-        "test_a_workstream_asking_another_bot_is_told_to_ask_its_coordinator",
-        "test_a_workstream_reads_the_bots_other_workstreams_and_changes_none",
-        "test_repeated_unread_reply_checks_never_wake_the_bot_chat_until_a_true_claim",
-        "test_the_check_reads_in_the_turns_context",
-        "test_the_note_says_what_each_workstream_covers",
-        "test_the_settings_read_as_edit_bot_shows_them",
-        "test_work_sent_on_for_an_ask_reports_to_that_bot",
-    },
-    "test_work_coord": {
-        "test_a_new_workstream_is_told_what_to_report_and_the_brief_keeps_its_shape",
-        "test_a_question_is_answered_in_the_users_own_words_past_its_choices",
-        "test_a_question_is_answered_with_a_tap_and_a_yes_is_the_users_turn",
-        "test_a_report_said_again_is_taken_and_kept_once",
-        "test_a_report_that_isnt_text_is_refused_and_the_checklist_kept",
-        "test_a_report_with_a_wrong_part_keeps_none_of_it_and_says_so",
-        "test_a_setting_changed_back_is_told_whole_again",
-        "test_a_work_update_looks_at_other_work_first_and_may_stay_silent",
-        "test_a_workstream_left_alone_hears_nothing_the_user_didnt_start",
-        "test_another_chat_asks_with_choices_and_the_tapped_answer_goes_back_there",
-        "test_coordination_off_is_the_bot_chat_as_it_was",
-        "test_going_ahead_under_auto_and_a_no_to_it_is_told",
-        "test_the_coordination_rules_are_named_once_the_bot_chat_holds_them",
-        "test_the_note_says_how_the_user_set_coordination",
-        "test_the_routing_rules_are_named_once_the_bot_chat_holds_them",
-        "test_what_a_worker_found_relies_on_and_changed_is_on_the_board",
-    },
-}
-
-
-# Alipes has no workstreams (work_store.WORKSTREAMS). Upstream's tests of them run with
-# them on, so its fixes still merge against a tested copy; test_alipes_no_workstreams is
-# the plugin as it ships.
-def _work_stores():
-    return {id(m): m for m in list(sys.modules.values()) if m is not None and hasattr(m, "HOST_DEFAULTS_FILE")
-            and str(getattr(m, "__file__", "")).endswith("work_store.py")}.values()
-
-
-class _WorkstreamsOn:
-    """Turns them on in every copy of work_store a test module loads, whenever it loads it."""
-
-    def pytest_collection_finish(self, session):
-        for store in _work_stores():
-            store.WORKSTREAMS = True
-
-
-def pytest_configure(config):
-    config.pluginmanager.register(_WorkstreamsOn(), "alipes-workstreams-on")
-
-
-@pytest.fixture(autouse=True)
-def _workstreams_as_the_test_needs(request, monkeypatch):
-    shipped = request.module.__name__.endswith("test_alipes_no_workstreams")
-    for store in _work_stores():
-        monkeypatch.setattr(store, "WORKSTREAMS", not shipped)
-    if not shipped:  # /capabilities may be what loads the first copy of work_store
-        for module in list(sys.modules.values()):
-            if "_has_workstreams" in getattr(module, "__dict__", {}):
-                monkeypatch.setattr(module, "_has_workstreams", lambda: True)
-
-
-@pytest.fixture(autouse=True)
-def _earlier_way_of_working(request, monkeypatch):
-    module = request.module.__name__.rsplit(".", 1)[-1]
-    if module == "test_work_switch":  # it is about who chose what, from nothing chosen
-        return
-    earlier = module in _EARLIER and (_EARLIER[module] is None or request.node.originalname in _EARLIER[module])
-    for passive in {id(m): m for name, m in list(sys.modules.items()) if name.endswith("work_passive") and m is not None}.values():
-        monkeypatch.setattr(passive, "DEFAULT", not earlier)
-        monkeypatch.setattr(passive, "PARTS", not earlier)
-
-
 # The plugin's guards on Hermes' own modules. Without Hermes they patch the
 # stand-ins a test made; inside a Hermes install a test that registers the
 # plugin and never unloads it would leave them on the real modules, where a
@@ -336,16 +244,6 @@ def _pulse_loop_stops_with_the_test():
         thread = getattr(pulse, "_thread", None)
         if thread is not None and getattr(thread, "is_alive", lambda: False)() and callable(getattr(pulse, "stop", None)):
             pulse.stop(timeout=2.0)
-
-
-@pytest.fixture(autouse=True)
-def _open_request_checks_stop_with_the_test():
-    yield
-    # A workstream's turn that ends arms a look at the open requests
-    # (work_stall.watch), minutes later: in another test by then, whose
-    # stand-in for Hermes' profile scope counts it as the test's own work.
-    for stall in _plugin_copies(("work_stall",)):
-        stall.cancel()
 
 
 @pytest.fixture(autouse=True)

@@ -146,11 +146,6 @@ SCHEMA: dict[str, Any] = {
                 "description": ("The card fields whose full shape you need (places, weather, sections and the "
                                 "rest): the answer gives each one's schema, and shows nothing when you pass no cards. Ask "
                                 "once per chat, before you first fill a field, then call again with the cards.")},
-            "from_work": {"type": "string",
-                          "description": "In a Bot Chat: a workstream's ref (\"W3\") whose update says it showed "
-                                         "cards in its own chat, or that its report names options to choose "
-                                         "between. Shows those cards here as it drew them, and those options as "
-                                         "a review card for it; leave out cards, layout and next."},
             "save_templates": card_templates.SAVE_SCHEMA,
             "layout": card_schema.LAYOUT_SCHEMA,
             "next": card_schema.NEXT_SCHEMA,
@@ -527,7 +522,7 @@ def _handle(args: dict[str, Any], session_id: Any, is_child: Callable[[Any], boo
         # The full shape of the card fields asked for (card_schema.field_shapes, notifier#1476).
         notes: list[str] = []
         shapes = card_schema.field_shapes(args["card_fields"], {"template": card_templates.TEMPLATE_INPUT}, notes)
-        if not any(args.get(key) not in (None, "", []) for key in ("cards", "markdown", "from_work")):
+        if not any(args.get(key) not in (None, "", []) for key in ("cards", "markdown")):
             if args.get("save_templates") not in (None, []):
                 notes.insert(0, "save_templates: nothing saved, since nothing was shown; send it with the cards")
             return {"ok": bool(shapes), "card_fields": shapes,
@@ -539,18 +534,6 @@ def _handle(args: dict[str, Any], session_id: Any, is_child: Callable[[Any], boo
                            line_board)
         problems = [*notes, *answered.get("problems", [])][:20]
         return {**answered, "card_fields": shapes, **({"problems": problems} if problems else {})}
-    if args.get("from_work") is not None:
-        # A workstream's cards, shown in the Bot Chat, where the user is.
-        from . import work_tool
-
-        board, why = work_tool.shown_board(session, args["from_work"])
-        if board is None:
-            return {"ok": False, "error": "no_cards", "note": why}
-        args = {**{key: value for key, value in args.items() if key not in ("from_work", "save_templates")},
-                "cards": _next_rounds(board["cards"], session, reviews), "layout": board.get("layout"),
-                "next": board.get("next")}
-        if not (isinstance(args.get("title"), str) and args["title"].strip()):
-            args["title"] = board.get("title") or "From your work"
     problems: list[str] = []
     saved: list[str] = []
     templates = card_templates.TemplateStore(get_hermes_home())
@@ -604,27 +587,6 @@ def _handle(args: dict[str, Any], session_id: Any, is_child: Callable[[Any], boo
         answer["note"] += " " + REVIEW_SHOWN_NOTE.format(id=review["id"], round=review["round"]) + (
             REVIEW_FOR_NOTE.format(ref=review["for"]) if review.get("for") else REVIEW_NEXT_NOTE)
     return answer
-
-
-def _next_rounds(cards: list[Any], session: str, reviews: ReviewHost | None) -> list[Any]:
-    """The workstream's cards, a review the plugin made from its report (no
-    id) shown as the next round of the review that workstream already has
-    open in this chat, so every round stays one review (Eric, 2026-11-08)."""
-    if reviews is None or not any(isinstance(card, dict) and _is_review(card) for card in cards):
-        return cards
-    try:
-        open_reviews = reviews.store().open_reviews(session)
-    except (review_store.ReviewError, OSError):
-        return cards
-    shown = []
-    for card in cards:
-        given = card.get("review") if isinstance(card, dict) and _is_review(card) else None
-        if isinstance(given, dict) and given.get("for") and not given.get("id"):
-            earlier = next((meta["id"] for meta in open_reviews if meta.get("for") == given["for"]), None)
-            if earlier:
-                card = {**card, "review": {**given, "id": earlier}}
-        shown.append(card)
-    return shown
 
 
 def _drop_unshown(reviews: ReviewHost | None, kept: list[dict[str, Any]], shown: list[dict[str, Any]]) -> None:

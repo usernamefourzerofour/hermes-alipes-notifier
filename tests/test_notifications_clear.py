@@ -460,7 +460,6 @@ def loop_env(tmp_path, monkeypatch):
     monkeypatch.setattr(loop.calls, "forget_waiting_card", lambda *args, **kwargs: None)
     monkeypatch.setattr(loop.calls, "taken_answers", lambda request_id: None)
     monkeypatch.setattr(loop.calls, "has_call_answers", lambda request_id: False)
-    monkeypatch.setattr(sys.modules[f"{PACKAGE}.work_tool"], "wait_pushed", lambda *args, **kwargs: None)
 
     class Fake:
         def __init__(self, polls):
@@ -546,7 +545,7 @@ def test_clarify_loop_emits_a_waiting_clear_on_a_rejected_answer_and_release(loo
     assert clears[0]["clear"]["request_id"] == input_event["decision"]["request_id"]
     assert ClearStore(tmp_path).clears(0)["clears"][-1]["request_id"] == input_event["decision"]["request_id"]
 
-def test_pre_llm_call_skips_pulse_automation_workstream_and_hidden_wakes(hook_env, monkeypatch):
+def test_pre_llm_call_skips_pulse_automation_and_hidden_wakes(hook_env, monkeypatch):
     tmp_path, captured = hook_env
     seed = ClearStore(tmp_path)
     assert seed.record({"kind": "completion", "session_ids": ["sess-unread"]}) == 1
@@ -561,10 +560,6 @@ def test_pre_llm_call_skips_pulse_automation_workstream_and_hidden_wakes(hook_en
     assert _clear_events(captured) == []
     monkeypatch.setattr(plugin, "_automation_turn", lambda platform, session_id: False)
 
-    monkeypatch.setattr(plugin.work_tool, "is_workstream", lambda session_id: True)
-    plugin._pre_llm_call(session_id="sess-unread", turn_id="t-work", user_message="Continue the work")
-    assert _clear_events(captured) == []
-    monkeypatch.setattr(plugin.work_tool, "is_workstream", lambda session_id: False)
 
     wake = "Work update from your workstreams. W1 finished."
     plugin._pre_llm_call(session_id="sess-unread", turn_id="t-wake", user_message=wake)
@@ -587,9 +582,6 @@ def _stub_approval(monkeypatch):
     monkeypatch.setattr(plugin.calls, "alert", lambda *args, **kwargs: None)
     monkeypatch.setattr(plugin.calls, "follow_approval", lambda *args, **kwargs: None)
     monkeypatch.setattr(plugin.calls, "cancel_alerts", lambda *args, **kwargs: None)
-    for name in ("needs_you", "steps_wait", "wait_pushed", "answered", "steps_resume"):
-        monkeypatch.setattr(plugin.work_tool, name, lambda *args, **kwargs: None)
-    monkeypatch.setattr(plugin.work_tool, "wait_title", lambda session_id: "")
 
 
 def _scope(seed):

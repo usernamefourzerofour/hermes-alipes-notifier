@@ -91,7 +91,6 @@ def test_every_capability_names_a_served_route_family():
         "chat-sync": "/chats/sync",
         "bots-read": "/bots/read",
         "new-chat-reset": "/sessions/replaced",
-        "bot-directory": "/directory/",
         "desktop-plugins": "/desktop-plugins",
         "bot-plugin": "/profiles/plugin",
         "bot-picture-revisions": "/profiles/avatars",
@@ -239,17 +238,10 @@ def test_every_capability_names_a_served_route_family():
         "update-dashboard-profiles": "/self/update",
         # Use my data's free/busy, set in the choices.
         "room-free-busy": "/rooms/choices",
-        "room-run-work": "/rooms/choices",
         "link-asks": "/links/rules",
-        "bot-workstreams": "/workstreams",
         "waiting-list": "/waiting",
-        "waiting-workstreams": "/waiting",
         "waiting-replies": "/waiting",
         "approval-push-answers": "/waiting/approval",
-        "bot-work-settings": "/workstreams/settings",
-        "managed-work": "/workstreams/settings",
-        "work-adopt": "/workstreams/adopt",
-        "work-call-ended": "/workstreams/call-ended",
         "board-checklists": "/boards/checklists",
         "card-state": "/boards/card-state",
         "ui-cards": "/boards/ui",
@@ -361,11 +353,10 @@ def test_what_the_plugin_cant_do_on_this_hermes_is_listed_until_it_can(monkeypat
     degraded = api.core._plugin_package_module("degraded")
     monkeypatch.setitem(sys.modules, degraded._HOLDER, types.ModuleType(degraded._HOLDER))
     assert "degraded" not in _client().get(f"{BASE}/capabilities").json()
-    degraded.note(degraded.WORKSTREAM_RECOVERY)
     degraded.note(degraded.WORKSPACE_FILES)
-    assert _client().get(f"{BASE}/capabilities").json()["degraded"] == ["workspace-files", "workstream-recovery"]
+    assert _client().get(f"{BASE}/capabilities").json()["degraded"] == ["workspace-files"]
     degraded.clear(degraded.WORKSPACE_FILES)
-    assert _client().get(f"{BASE}/capabilities").json()["degraded"] == ["workstream-recovery"]
+    assert "degraded" not in _client().get(f"{BASE}/capabilities").json()
 
     def broken():
         raise RuntimeError("unreadable")

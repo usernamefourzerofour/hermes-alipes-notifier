@@ -29,14 +29,11 @@ core = api.core
 # that reads or drives a live chat belongs here, marked follows_chats.
 FOLLOWS_CHATS = {
     ("POST", "/sessions/takeover"), ("POST", "/turn-surface"), ("POST", "/turn-surface/discard"),
-    ("POST", "/browser/closed"), ("POST", "/side-question"),
+    ("POST", "/side-question"),
     ("GET", "/sessions/desktop-views"), ("POST", "/sessions/replaced"),
     ("POST", "/watch-tools/memory-off"),
     ("POST", "/watch-tools/grant"), ("POST", "/watch-tools/revoke"),
     ("GET", "/watch-audio/status"), ("POST", "/watch-audio/prepare"),
-    ("GET", "/workstreams"), ("GET", "/workstreams/settings"), ("POST", "/workstreams/settings"),
-    ("POST", "/workstreams/test-model"),
-    ("POST", "/workstreams/adopt"), ("POST", "/workstreams/call-ended"), ("POST", "/workstreams/{ref}/{action}"),
     ("POST", "/voice/sessions"), ("GET", "/voice/chat-calls"), ("GET", "/voice/tags"), ("POST", "/voice/tags"),
     ("POST", "/voice/archive"), ("GET", "/voice/summary"), ("POST", "/voice/summary"),
     ("POST", "/voice-messages"), ("GET", "/voice-messages/{message_id}"),

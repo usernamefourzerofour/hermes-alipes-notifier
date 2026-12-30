@@ -1,19 +1,18 @@
-"""Bot workstreams' broker: starts, steers and stops a bot's work sessions
-through Hermes' session API, in the process that hosts Conduit's chats
-(designs/bot-mode-coordinator, C.1 and B).
+"""Sends words into a chat through Hermes' session API, in the process that
+hosts Conduit's chats: a voice message's (dashboard/api/voice_messages.py) and
+what was said on a call Hermes placed (dashboard/api/voice_calls.py).
 
 Two rules come from how that API binds its client:
 
 - ``server.dispatch(request, transport)`` binds the transport it's given for
   the call, and Hermes streams a session's events to whichever transport last
-  bound it. A session the broker starts or reopens is bound to the broker's own
+  bound it. A session the broker reopens is bound to the broker's own
   transport, so none of its events reach the app's socket.
-- A tool runs on a thread that already has the app's socket bound, and a
-  session someone has open (the user in Conduit) is bound to theirs. Calling
-  the method table from either would move the session's stream. So every call
-  runs on a thread of its own: through ``dispatch`` with the broker's
+- A session someone has open (the user in Conduit) is bound to theirs. Calling
+  the method table from that thread would move the session's stream. So every
+  call runs on a thread of its own: through ``dispatch`` with the broker's
   transport, or, for a session another client holds, straight through the
-  method table with nothing bound, as Pulse sends its turns (pulse_host.py).
+  method table with nothing bound.
 
 Only a process that already runs the session host has ``tui_gateway.server``
 loaded. A plugin host process (``plugins.isolation: host``) doesn't, and the
@@ -24,11 +23,11 @@ dashboard mounted on it, gateway_chats.py) runs the chats clients see on the
 gateway's session authority. Its TUI gateway module may be loaded too (a
 socket's handler imports it), but a session there is private to it: it holds
 the chat, and the phone's resume through the authority is refused
-(``runtime_coordination_required``). So there the broker runs workstreams
-on the authority, through gateway_chats' session API: every request names
-the bot's profile, since a gateway serving several profiles finds a sibling
-profile's chat only by it, and each transport has a connection of its own,
-so a session someone has open keeps their stream whatever the broker sends.
+(``runtime_coordination_required``). So there the broker goes through
+gateway_chats' session API: every request names the bot's profile, since a
+gateway serving several profiles finds a sibling profile's chat only by it,
+and each transport has a connection of its own, so a session someone has open
+keeps their stream whatever the broker sends.
 """
 
 from __future__ import annotations
@@ -40,11 +39,9 @@ import sys
 import threading
 import time
 import uuid
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from . import hidden_silence
 
 logger = logging.getLogger(__name__)
 
@@ -62,17 +59,15 @@ CALL_TIMEOUT_S = 45.0
 NOT_OWNED = 4090
 OWNER_BUSY = "SESSION_OWNER_BUSY"
 OWNER_UNCONFIRMED = "SESSION_OWNER_UNCONFIRMED"
-# prompt.submit statuses that mean the wake went out (work_tool._send_wake counts the rest refused).
+# prompt.submit statuses that mean the words went out.
 # "started" is the session authority's word for a turn that runs now.
 WAKE_SENT = frozenset({"", "queued", "streaming", "accepted", "started"})
 # prompt.submit statuses for a turn that runs now (the TUI gateway's, the authority's).
 RUNNING_NOW = frozenset({"streaming", "started"})
 
-UNAVAILABLE_HOST = ("Bot workstreams need the Hermes dashboard to run this bot's plugins in its own process. This "
-                    "Hermes runs plugins in a separate plugin host (plugins.isolation: host), where there is no "
-                    "session API to start work from, so they're off here.")
-UNAVAILABLE_NO_API = ("Bot workstreams run next to the chats Conduit opens. This Hermes process has no session "
-                      "API, so they're off here.")
+UNAVAILABLE_HOST = ("This Hermes runs plugins in a separate plugin host (plugins.isolation: host), where there is "
+                    "no session API to reach a chat through.")
+UNAVAILABLE_NO_API = "This Hermes process has no session API to reach a chat through."
 
 
 class BrokerError(Exception):
@@ -113,13 +108,6 @@ class BrokerError(Exception):
         return self.code == -32601 or "method not found" in message or "unknown method" in message
 
 
-@dataclass(frozen=True)
-class Started:
-    runtime_id: str
-    session_id: str  # the stored id the registry keeps
-    profile: str
-
-
 def _authority_api() -> Any:
     """The session API over this process's gateway authority (gateway_chats.py), or None."""
     try:
@@ -131,36 +119,6 @@ def _authority_api() -> Any:
 
 def _gateway_runs_here() -> bool:
     return getattr(sys.modules.get("gateway.run_api"), "_ACTIVE_RUNNER", None) is not None
-
-
-def takes_messages() -> bool:
-    """Whether the gateway in this process has finished starting. Its session
-    authority is there well before: until its loop runs it refuses every
-    message, and then it first takes back the last process's jobs and turns.
-    True where no gateway runs here, or an older one doesn't say."""
-    gateway = getattr(sys.modules.get("gateway.run_api"), "_ACTIVE_RUNNER", None)
-    if gateway is None or not hasattr(gateway, "_gateway_loop"):
-        return True
-    loop = gateway._gateway_loop
-    closed = getattr(loop, "is_closed", None)
-    return loop is not None and not (callable(closed) and closed()) and getattr(gateway, "_running", True) is not False
-
-
-def _session_model(opened: Any) -> dict:
-    """The model a reopened session is on, from the authority's snapshot or
-    a resume's ``info``, or a live TUI session's agent: {"model",
-    "provider", "reasoning_effort"}, each "" when unknown."""
-    opened = opened if isinstance(opened, dict) else {}
-    info = opened.get("info") if isinstance(opened.get("info"), dict) else {}
-    agent = opened.get("agent")
-    model = info.get("model") or getattr(agent, "model", "")
-    provider = info.get("provider") or getattr(agent, "provider", "")
-    effort = info.get("reasoning_effort")
-    if effort is None:
-        reasoning = getattr(agent, "reasoning_config", None)
-        effort = ("none" if reasoning.get("enabled") is False else reasoning.get("effort", "")) \
-            if isinstance(reasoning, dict) else ""
-    return {"model": str(model or ""), "provider": str(provider or ""), "reasoning_effort": str(effort or "")}
 
 
 def on_authority(api: Any) -> bool:
@@ -212,7 +170,6 @@ class _Transport:
 
     # Turns the broker sends are Conduit's (reply_sources.py), from no screen.
     conduit_client = "conduit"
-    conduit_surface = "work"
 
     def __init__(self) -> None:
         self._closed = False
@@ -262,7 +219,7 @@ def _on_own_thread(work: Callable[[], Any], timeout: float = CALL_TIMEOUT_S) -> 
         except BaseException as error:  # noqa: BLE001 — handed back to the caller
             failed.append(error)
 
-    thread = threading.Thread(target=contextvars.Context().run, args=(run,), name="conduit-work-broker",
+    thread = threading.Thread(target=contextvars.Context().run, args=(run,), name="conduit-session-broker",
                               daemon=True)
     thread.start()
     thread.join(timeout)
@@ -317,13 +274,13 @@ class Broker:
             params = {**params, "profile": self.profile}
 
             def ask() -> Any:
-                return api.dispatch({"jsonrpc": "2.0", "id": f"conduit-work-{uuid.uuid4().hex[:12]}",
+                return api.dispatch({"jsonrpc": "2.0", "id": f"conduit-broker-{uuid.uuid4().hex[:12]}",
                                      "method": method, "params": params}, _transport, timeout)
 
             return _answer(_on_own_thread(ask, timeout + 5), method)
 
         def call() -> Any:
-            rid = f"conduit-work-{uuid.uuid4().hex[:12]}"
+            rid = f"conduit-broker-{uuid.uuid4().hex[:12]}"
             done, box = _transport.expect(rid)
             try:
                 response = api.dispatch({"jsonrpc": "2.0", "id": rid, "method": method, "params": params},
@@ -346,7 +303,7 @@ class Broker:
         methods = self.api._methods
         if method not in methods:
             raise BrokerError(f"unknown method {method}", code=-32601)
-        return _answer(_on_own_thread(lambda: methods[method](f"conduit-work-{uuid.uuid4().hex[:12]}", params)),
+        return _answer(_on_own_thread(lambda: methods[method](f"conduit-broker-{uuid.uuid4().hex[:12]}", params)),
                        method)
 
     def _profile_params(self) -> dict:
@@ -395,71 +352,6 @@ class Broker:
         broker's connection; it notes the chat's turn and open approvals."""
         return self._dispatch("session.resume", {"session_id": session_id, "omit_messages": True})
 
-    def live_session_ids(self) -> set[str]:
-        if on_authority(self.api):
-            return self._authority_session_ids()
-        sessions = getattr(self.api, "_sessions", {})
-        return {str(record.get("session_key") or "") for record in list(sessions.values())
-                if isinstance(record, dict) and not record.get("_finalized")}
-
-    def start(self, *, title: str, prompt: str, idempotency_key: str, cwd: str = "",
-              created: Optional[Callable[[str], None]] = None, yolo: Optional[bool] = None,
-              model: Optional[dict] = None) -> Started:
-        """A new hidden session on this bot's profile, with ``prompt`` as its
-        first turn. ``created`` hears its stored id before the prompt goes in (or
-        right after, when Hermes names it only then). ``yolo``: the session's
-        own approval bypass, set before its first turn (None leaves it).
-        ``model``: the session's own model (``model``, ``provider``,
-        ``reasoning_effort``, as Hermes' per-session override keeps them, so
-        a resume keeps it too; ``reasoning_effort`` alone for the profile's
-        model at that level); None or {} for the profile's.
-        Anything that fails once the session exists ends it again (its turn
-        interrupted, the session closed), so no session runs outside the
-        registry."""
-        # On the authority, _dispatch names the profile and gateway_chats puts the
-        # TUI gateway's shape (cols, source desktop, idempotency_key) in its own.
-        params: dict[str, Any] = {"cols": 96, "source": "desktop", "title": title, "hidden": True,
-                                  "idempotency_key": idempotency_key, **self._profile_params()}
-        if cwd:
-            params["cwd"] = cwd
-        # A level alone keeps the profile's model at that level (Hermes' create_overrides).
-        if model and (model.get("model") or model.get("reasoning_effort")):
-            params.update({key: value for key, value in model.items()
-                           if key in ("model", "provider", "reasoning_effort") and value})
-        made = self._dispatch("session.create", params)
-        runtime_id = made.get("session_id")
-        if not isinstance(runtime_id, str) or not runtime_id:
-            raise BrokerError("session.create gave no session")
-        try:
-            landed = made.get("profile")
-            if isinstance(landed, str) and landed and landed.lower() != self.profile.lower():
-                raise BrokerError(f"Hermes put the session on {landed[:64]} instead of {self.profile}")
-            stored = made.get("stored_session_id")
-            stored = stored if isinstance(stored, str) and stored else self._stored_id(runtime_id)
-            told = False
-            if stored and created is not None:
-                created(stored)
-                told = True
-            if yolo is not None:
-                self._set_yolo(runtime_id, yolo, self._dispatch)
-            hidden_silence.sent(stored or runtime_id, self.home)
-            self._dispatch("prompt.submit", {"session_id": runtime_id, "text": prompt})
-            stored = stored or self._stored_id(runtime_id)
-            if not stored:
-                raise BrokerError("Hermes gave the session no stored id")
-            if not told and created is not None:
-                created(stored)  # known only now: a failure still ends the session
-        except BaseException:
-            self._end(runtime_id)
-            raise
-        return Started(runtime_id, stored, self.profile)
-
-    def _stored_id(self, runtime_id: str) -> str:
-        if on_authority(self.api):
-            return runtime_id  # the authority names a chat by its stored id
-        record = getattr(self.api, "_sessions", {}).get(runtime_id)
-        return str(record.get("session_key") or "") if isinstance(record, dict) else ""
-
     def _end(self, runtime_id: str) -> None:
         """Best effort: a session the broker made but couldn't keep."""
         for method in ("session.interrupt", "session.close"):
@@ -468,11 +360,9 @@ class Broker:
             except Exception:  # noqa: BLE001 — the start's own failure is what gets reported
                 pass
 
-    def _open(self, session_id: str) -> tuple[str, str, bool, Optional[bool], dict]:
+    def _open(self, session_id: str) -> tuple[str, str, bool, Optional[bool]]:
         """(runtime id, stored id at the lineage tip, whether another client
-        holds it, whether its turn runs, what the reopen answered: the
-        authority's snapshot, the resume's answer, or the live session's own
-        record) for a session on this profile, reopening it if needed.
+        holds it, whether its turn runs) for a session on this profile, reopening it if needed.
         Whether it runs is None when the reopen didn't say; send reads it
         then."""
         if on_authority(self.api):
@@ -485,11 +375,11 @@ class Broker:
                 raise BrokerError("couldn't reopen the session")
             tip = snapshot.get("stored_session_id")
             return (runtime_id, tip if isinstance(tip, str) and tip else runtime_id, False,
-                    snapshot.get("running") is True, snapshot)
+                    snapshot.get("running") is True)
         found = self.live(session_id)
         if found is not None:
             runtime_id, record = found
-            return runtime_id, session_id, record.get("transport") not in (None, _transport), None, record
+            return runtime_id, session_id, record.get("transport") not in (None, _transport), None
         resumed = self._dispatch("session.resume", {"session_id": session_id, "source": "desktop",
                                                     **self._profile_params()})
         runtime_id = resumed.get("session_id")
@@ -500,116 +390,26 @@ class Broker:
             self._end(runtime_id)
             raise BrokerError(f"the session reopened on {landed[:64]}, not {self.profile}")
         tip = resumed.get("stored_session_id")
-        return runtime_id, tip if isinstance(tip, str) and tip else session_id, False, None, resumed
-
-    def _follow_model(self, call: Callable[..., dict], runtime_id: str, opened: dict,
-                      model_for: Callable[[dict], Optional[dict]],
-                      model_set: Optional[Callable[[dict], None]]) -> None:
-        """``send``'s model switch: what the session is on, read off its
-        reopen, goes to ``model_for``; the model it names is put on the
-        session as its own pick, as a user's switch in the chat would
-        (``session.mutate`` on the authority, ``config.set model … --session``
-        on the TUI gateway), with its level after it."""
-        from . import pulse_host
-
-        on = _session_model(opened)
-        try:
-            wanted = model_for(on)
-        except Exception:  # noqa: BLE001 — the words still go, on the session's own model
-            logger.warning("conduit_push: couldn't tell which model a workstream should run on", exc_info=True)
-            return
-        if not wanted or not wanted.get("model"):
-            return
-        name, provider = str(wanted["model"]), str(wanted.get("provider") or "")
-        effort = str(wanted.get("reasoning_effort") or "")
-        if not pulse_host.plain_flag_value(name) or (provider and not pulse_host.plain_flag_value(provider)):
-            return
-        switch = name != on["model"] or bool(provider and on["provider"] and provider != on["provider"])
-        try:
-            if switch:
-                if on_authority(self.api):
-                    self._pick_on_authority(call, runtime_id, opened, name, provider)
-                else:
-                    value = f"{name} --provider {provider} --session" if provider else f"{name} --session"
-                    # The user picked it in Edit Bot > Work, so a price guard doesn't hold it back.
-                    call("config.set", {"session_id": runtime_id, "key": "model", "value": value,
-                                        "confirm_expensive_model": True, **self._profile_params()})
-        except Exception:  # noqa: BLE001 — the words still go, on the session's own model
-            logger.warning("conduit_push: couldn't put a workstream on %s; it stays on its own model", name,
-                           exc_info=True)
-            return
-        # Kept once the model is on, before the level: a level that fails is tried again by a later send,
-        # and the model it now runs is never taken for the user's own switch.
-        # With no switch, only what the session itself is on: never a provider no switch put there.
-        put = ({key: value for key, value in wanted.items() if key != "reasoning_effort"} if switch
-               else {key: on[key] for key in ("model", "provider") if on.get(key)})
-        if effort and effort != on["reasoning_effort"]:
-            try:
-                call("config.set", {"session_id": runtime_id, "key": "reasoning", "value": effort,
-                                    **self._profile_params()})
-            except Exception:  # noqa: BLE001 — the words still go, at the session's own level
-                logger.warning("conduit_push: couldn't set a workstream's reasoning to %s", effort, exc_info=True)
-            else:
-                put["reasoning_effort"] = effort
-        elif effort:
-            put["reasoning_effort"] = effort
-        if model_set is not None:
-            model_set(put)
-
-    def _pick_on_authority(self, call: Callable[..., dict], runtime_id: str, snapshot: dict, name: str,
-                           provider: str) -> None:
-        """A model pick on the authority: its ``model`` mutation, fenced by the
-        chat's revision and generation, answered with the confirm token when
-        Hermes asks first. Raises when it isn't taken."""
-        payload: dict[str, Any] = {"model": name, **({"provider": provider} if provider else {})}
-        for _ in range(2):
-            answer = call("session.mutate", {"session_id": runtime_id, "request_id": uuid.uuid4().hex,
-                                             "operation": "model", "payload": payload,
-                                             "expected_revision": snapshot.get("revision"),
-                                             "expected_generation": snapshot.get("execution_generation")})
-            if answer.get("status") != "confirmation_required" or not answer.get("confirm"):
-                if answer.get("status") not in (None, "applied", "noop", "ok"):
-                    raise BrokerError(f"Hermes didn't take the model: {str(answer.get('status'))[:80]}")
-                return
-            payload = {**payload, "confirm": answer["confirm"]}
-            # The confirmation moved the chat on: fenced by its revision now.
-            snapshot = {**snapshot, **{key: answer[key] for key in ("revision", "execution_generation")
-                                        if key in answer}}
-        raise BrokerError(f"{name} wasn't confirmed")
+        return runtime_id, tip if isinstance(tip, str) and tip else session_id, False, None
 
     def send(self, session_id: str, text: str, how: str = "auto",
-             yolo: Optional[bool] = None,
-             model_for: Optional[Callable[[dict], Optional[dict]]] = None,
-             model_set: Optional[Callable[[dict], None]] = None,
              compose: Optional[Callable[[str, bool], tuple[str, str, str]]] = None,
              submission_id: str = "", receipt: Optional[dict] = None) -> tuple[str, str]:
         """Words into a session: ``auto`` (running: redirect, idle: a new
         turn), ``add`` (steered into the running turn) or ``after`` (queued
         behind it). Returns (what Hermes did, the stored id at the tip):
-        "started", "redirected", "steered" or "queued". ``yolo``: the
-        session's own approval bypass, set before the words go in.
-        ``model_for``: when the words start a turn (none is running), hears
-        the model the session is on ({"model", "provider",
-        "reasoning_effort"}, each "" when Hermes didn't say) and names the
-        one to put it on first, or None to leave it; ``model_set``
-        hears that model once Hermes took it. A switch Hermes refuses leaves
-        the session's own model: the words still go. ``compose``: hears the
+        "started", "redirected", "steered" or "queued". ``compose``: hears the
         runtime id and whether a turn runs just before the words go, and
         answers the (text, how) to send in place of the ones given, and the
         text for a turn of its own, when the running one doesn't take them.
-        ``submission_id``: as ``wake_admission``'s. ``receipt``: filled with
+        ``submission_id``: the id the gateway's queue keeps the turn to
+        across retries. ``receipt``: filled with
         what Hermes answered the words' own turn (its ``admission_id``)."""
-        runtime_id, tip, held, running, opened = self._open(session_id)
+        runtime_id, tip, held, running = self._open(session_id)
         call = self._unbound if held else self._dispatch
-        if yolo is not None:
-            self._set_yolo(runtime_id, yolo, call)
         if running is None:
             found = self.live(tip) or self.live(session_id)
             running = bool(found and found[1].get("running"))
-        if model_for is not None and not running:
-            # Only for words that start a turn: a running one keeps the model it runs on.
-            self._follow_model(call, runtime_id, opened, model_for, model_set)
-        hidden_silence.sent(tip, self.home)
         alone = text
         if compose is not None:
             text, how, alone = compose(runtime_id, bool(running))
@@ -627,7 +427,7 @@ class Broker:
         def own_turn() -> tuple[str, str]:
             submit = {"session_id": runtime_id, "text": alone, "queued": True}
             if submission_id and on_authority(self.api):
-                submit["submission_id"] = submission_id  # an authority-only key (wake_admission)
+                submit["submission_id"] = submission_id  # an authority-only key
             answer = call("prompt.submit", submit)
             if receipt is not None:
                 receipt.update(answer)
@@ -681,106 +481,10 @@ class Broker:
             return True
         raise BrokerError("Hermes couldn't say whether the running turn took the words", reason=OWNER_UNCONFIRMED)
 
-    def end_bypass(self, session_id: str) -> None:
-        """Turns a session's own approval bypass off between turns (the
-        user turned approvals back on for workstreams), reopening it if it
-        isn't live, so a turn started in it later asks again. Raises when
-        Hermes didn't take it."""
-        runtime_id, _, held, _, _ = self._open(session_id)
-        self._set_yolo(runtime_id, False, self._unbound if held else self._dispatch)
-
-    def _set_yolo(self, runtime_id: str, on: bool, call: Callable[[str, dict], dict]) -> None:
-        """The session's own approval bypass (Hermes' per-session /yolo, kept
-        on its row so a resume keeps it), never the process-wide one: the
-        call always names the live session, and Hermes refuses a stale one
-        instead of widening it. Turning it on can fail quietly (Hermes keeps
-        asking, the safe side); turning it off can't."""
-        if not runtime_id:
-            raise BrokerError("no session to set approvals on")
-        params = {"session_id": runtime_id, "key": "yolo", "value": "on" if on else "off", **self._profile_params()}
-        if not on_authority(self.api):
-            # The authority's session bypass is the one with no scope: there a
-            # scope names the profile-wide switch (``global``) and refuses any other.
-            params["scope"] = "session"
-        try:
-            call("config.set", params)
-        except Exception as error:  # noqa: BLE001 — on: whatever went wrong, Hermes keeps asking
-            # A Hermes without config.set never turned it on, so there's nothing to turn off.
-            if not on and not (isinstance(error, BrokerError) and error.unsupported):
-                raise
-            logger.warning("conduit_push: couldn't turn %s approvals in a workstream%s", "off" if on else "on",
-                           "; Hermes still asks" if on else "; Hermes never turned them off", exc_info=True)
-
-    def stop(self, session_id: str) -> bool:
-        """Interrupts the session's turn; False when it isn't running."""
-        found = self.live(session_id)
-        if found is None or not found[1].get("running"):
-            return False
-        runtime_id, record = found
-        held = record.get("transport") not in (None, _transport)
-        (self._unbound if held else self._dispatch)("session.interrupt", {"session_id": runtime_id})
-        return True
-
-    def approvals(self, session_id: str, fresh: bool = False) -> list[dict]:
-        """The approvals a live session waits on (``approval.pending``), by
-        its stored id; none when it isn't live. Read through the method
-        table, so the client showing the chat keeps its stream. On the
-        authority, what the broker's own view of the chat heard asked and not
-        settled answers, unless ``fresh`` (an Approve tap reads the chat)."""
-        if on_authority(self.api):
-            if session_id not in self._authority_session_ids():
-                return []
-            seen = getattr(self.api, "seen_approvals", None)
-            if not fresh and callable(seen):
-                # The Work panel asks every poll for each row that waits: the
-                # view answers without a snapshot on the gateway's loop (notifier #764).
-                rows = seen(_transport, self.home, session_id)
-                if rows is not None:
-                    return rows
-            # The snapshot lists the prompts still waiting (and notes them, so
-            # answer_approval can name one, and the view answers next time).
-            prompts = self._snapshot(session_id).get("prompts")
-            return [{"request_id": prompt["prompt_id"], "command": prompt.get("command") or "",
-                     "description": prompt.get("description") or ""}
-                    for prompt in (prompts if isinstance(prompts, list) else [])
-                    if isinstance(prompt, dict) and prompt.get("kind") == "approval"
-                    and isinstance(prompt.get("prompt_id"), str)]
-        found = self.live(session_id)
-        if found is None:
-            return []
-        rows = self._unbound("approval.pending", {"session_id": found[0]}).get("approvals")
-        return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
-
-    def answer_approval(self, session_id: str, request_id: str, choice: str) -> bool:
-        """Answers one approval by its request id (``approval.respond``):
-        never another one queued in the same session. False when it's no
-        longer waiting."""
-        found = self.live(session_id)
-        if found is None or not request_id:
-            return False
-        answer = self._unbound("approval.respond", {"session_id": found[0], "choice": choice,
-                                                    "request_id": request_id})
-        return bool(answer.get("resolved"))
-
     def wake(self, chat_id: str, text: str) -> str:
-        """A hidden, queued turn into this bot's Bot Chat, the way Pulse
-        sends its turns: reopened through the method table with nothing
-        bound, so the app keeps its stream. Hermes' status back."""
-        return self.wake_admission(chat_id, text)[0]
-
-    def wake_admission(self, chat_id: str, text: str, submission_id: str = "", *,
-                       still_current: Optional[Callable[[], bool]] = None) -> tuple[str, str]:
-        """``wake``, also answering the gateway admission id Hermes gave the
-        queued turn ('' when it names none). ``submission_id``: the id the
-        gateway's queue keeps this turn to across retries, as a request a
-        call's chat passed on names it (notifier issue 1785); left out, the
-        gateway mints a fresh one for each send. ``still_current`` is asked
-        once the chat is open, right before the send: a no sends nothing,
-        and neither does a chat that reopened as another."""
-        from . import work_runtime, work_store
-        if work_runtime.enabled(self.home):
-            work_runtime.log_route(work_store.Store(self.home),'wake-admission',
-                                   origin=sys._getframe(1).f_code.co_name,identity=work_runtime.token(text))
+        """A hidden, queued turn into a chat: reopened through the method
+        table with nothing bound, so the app keeps its stream. Hermes' status
+        back."""
         authority = on_authority(self.api)
         methods = {"prompt.submit": None} if authority else self.api._methods
         found = None if authority else self.live(chat_id)
@@ -789,7 +493,7 @@ class Broker:
             resumed = self._snapshot(chat_id)
             runtime_id = str(resumed.get("session_id") or "")
             if not runtime_id:
-                raise BrokerError("couldn't reopen the Bot Chat")
+                raise BrokerError("couldn't reopen the chat")
         elif found is not None:
             runtime_id = found[0]
         else:
@@ -800,26 +504,12 @@ class Broker:
                                                        "omit_messages": True, **self._profile_params()})
             runtime_id = str(resumed.get("session_id") or "")
             if not runtime_id:
-                raise BrokerError("couldn't reopen the Bot Chat")
-        if still_current is not None:
-            if found is None:
-                info = resumed.get("info") if isinstance(resumed.get("info"), dict) else {}
-                landed = info.get("profile_name") or resumed.get("profile")
-                if ((isinstance(landed, str) and landed and landed.lower() != self.profile.lower())
-                        or (resumed.get("stored_session_id") or runtime_id) != chat_id):
-                    raise BrokerError("the Bot Chat reopened as another chat")
-            if not still_current():
-                raise BrokerError("the work changed while its Bot Chat opened")
+                raise BrokerError("couldn't reopen the chat")
         if "prompt.submit" not in methods:
             raise BrokerError("unknown method prompt.submit", code=-32601)
         from . import turn_surface
 
         submit = {"session_id": runtime_id, "text": text, "display_kind": "hidden", "queued": True}
-        if authority and submission_id:
-            # Authority-only shape: its admission queue keeps the turn to one admission per submission id. The TUI
-            # gateway's prompt.submit knows no submission_id, so it is sent only there (a retry of a turn it never
-            # took goes out as a new one, which is what it is).
-            submit["submission_id"] = submission_id
         # Its turn is the plugin's own, whichever client has the chat open.
         mark = turn_surface.expect_wake(text)
         try:
@@ -839,6 +529,6 @@ class Broker:
             turn_surface.discard_wake(text, mark)
             raise
         if status not in WAKE_SENT:
-            # Refused (as work_tool._send_wake counts it): no turn answers it.
+            # Refused: no turn answers it.
             turn_surface.discard_wake(text, mark)
-        return status, str(answer.get("admission_id") or "")
+        return status

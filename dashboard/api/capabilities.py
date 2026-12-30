@@ -110,10 +110,6 @@ ROUTE_CAPABILITIES = (
     # POST /sessions/replaced: /new made a chat in place of another, so Hermes'
     # on_session_reset hook runs for the two (hermes-conduit issue 5498).
     "new-chat-reset",
-    # GET /directory/holds, POST /directory/holds/remove and /visibility,
-    # GET/POST /directory/policy: the bot directory's Holds list and its
-    # category policy table, and the work_directory tool.
-    "bot-directory",
     # GET/POST /profiles/plugin: whether a bot's profile has this plugin on,
     # and turning it on there (New Bot and Edit Bot, hermes-conduit#2803).
     "bot-plugin",
@@ -496,52 +492,24 @@ ROUTE_CAPABILITIES = (
     # PUT /rooms/choices' Use my data lets a room's agent say when you're
     # busy (conduit_free_busy), times only (Linked Rooms).
     "room-free-busy",
-    # PUT /rooms/choices' run_work: Run work, a room's agent starting work
-    # for it, each start OKd on the owner's phone (a room's work ask, the
-    # present store's room-work feature; Linked Rooms).
-    "room-run-work",
     # /links/rules and /links/asks: asks between linked agents, answered by
     # each Link's rules or its owner (link_asks), and the present store's
     # prompts for them (Linked Rooms).
     "link-asks",
-    # /workstreams: a bot's work for the Work panel and the user's own actions
-    # on a workstream (Reply, Stop, Continue, Check first), ?conduit_profile=
-    # included (Bot workstreams).
-    "bot-workstreams",
     # GET /waiting: every chat with an approval or a question waiting on the
     # user, for the Needs you list, the profile strip's counts and the
     # in-app banner (Hermes is waiting on you, issue 1705).
     "waiting-list",
-    # GET /waiting lists the bot's workstreams that wait on the user too (a
-    # wait in one names its `work`; one cut off, or asking for the screen, is
-    # a "workstream" row), the ones its Work strip counts: Conduit counts a
-    # bot's "needs you" from the list (Eric, 2026-12-04).
-    "waiting-workstreams",
     # GET /waiting?after= lists the profile's recent finished replies whose
     # push decision was not quiet (quiet_turns), for a Direct Connection
     # phone polling for reply-ready notifications with a cursor.
     "waiting-replies",
-    # GET/POST /workstreams/settings: the bot's work settings, which Edit Bot
-    # > Work shows and changes (on or off, what the Bot Chat does itself, which
-    # settings this plugin takes (`policies`), running at once, after a
-    # restart, the workstreams' approvals).
-    "bot-work-settings",
-    # The same route takes `managed_work` (on or off, this bot's own pick of the
-    # new way of working) and `managed_work_host` (on, what Conduit 2.8.0 and later
-    # sends: every bot that never picked, unless this Hermes already has one).
-    "managed-work",
-    # POST /workstreams/adopt: a voice call's job kept in its bot's registry,
-    # in the Work panel marked as a call's (Bot workstreams M5).
-    "work-adopt",
     # GET /calls/rings: the calls that just went out, so Conduit on a
     # computer rings for them beside the iPhone (Calls from Hermes).
     "call-rings",
     # POST /calls/test: Settings' Try a test call rings the device calls ring
     # now, at once, and answers where it went or where it stopped.
     "call-test",
-    # POST /workstreams/call-ended: a call kept with the Bot Chat ended in
-    # any voice mode, so the updates its workstreams held go out.
-    "work-call-ended",
     # GET/POST /boards/checklists: a checklist card's ticks, kept on the host
     # for every Conduit, and heard by Hermes at the chat's next turn (Cards
     # Hermes shows).
@@ -669,26 +637,12 @@ def hermes_id() -> Optional[str]:
     return hashlib.sha256(f"conduit-hermes-id:{raw.strip().lower()}".encode()).hexdigest()[:32]
 
 
-# What only a plugin with workstreams serves: left out of the answer here, where
-# they're gone (work_store.WORKSTREAMS), so no client shows its Work screens.
-WORK_CAPABILITIES = frozenset({
-    "bot-workstreams", "bot-work-settings", "managed-work", "work-adopt", "work-call-ended", "waiting-workstreams",
-    "room-run-work"})
-
-
-def _has_workstreams() -> bool:
-    try:
-        return core._plugin_package_module("work_store").WORKSTREAMS
-    except Exception:  # noqa: BLE001 — the other features still list
-        return False
-
-
 @router.get("/capabilities")
 async def get_capabilities(response: Response) -> Dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
     installed = _plugin_version()
     hermes = hermes_id()
-    listed = [name for name in ROUTE_CAPABILITIES if name not in WORK_CAPABILITIES or _has_workstreams()]
+    listed = list(ROUTE_CAPABILITIES)
     if hermes:
         listed.append(DICTATION_VOCABULARY_EDITS)
     body = {"ok": True, "version": installed, "loaded_version": LOADED_VERSION,
@@ -881,7 +835,7 @@ def instance_name() -> str:
 
 def _degraded() -> list:
     """What the plugin can't do on this Hermes right now (degraded.py's
-    codes: `workstream-recovery`, `workspace-files`), so Conduit's plugin
+    code: `workspace-files`), so Conduit's plugin
     page says what otherwise only the host's log does. None when that
     can't be read."""
     try:
