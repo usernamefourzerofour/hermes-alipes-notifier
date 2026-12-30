@@ -62,7 +62,6 @@ MODULES = (
     "source_control",
     "terminals",
     "workspace_preview",
-    "pages",
     "waiting",
     "live_steps",
     "live_work",

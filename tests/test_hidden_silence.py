@@ -102,7 +102,7 @@ SUMMARY = "[CONTEXT COMPACTION — REFERENCE ONLY] They talked."
 
 def folded(text, how):
     """Hermes' own compaction can fold its summary into a row it keeps (_merge_summary_into_tail_row)."""
-    from conduit_push import artifacts_index as index
+    from conduit_push import chat_files as index
     if how == "summary first":
         return SUMMARY + "\n\n" + index.SUMMARY_END_MARKER + "\n\n" + text
     return index.MERGED_PRIOR_HEADER + "\n" + text + "\n\n" + index.MERGED_SUMMARY_DELIMITER + "\n\n" + SUMMARY + "\n\n" + index.SUMMARY_END_MARKER

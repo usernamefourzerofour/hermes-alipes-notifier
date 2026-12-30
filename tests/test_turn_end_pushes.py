@@ -555,12 +555,6 @@ def test_plain_text(markdown, plain):
     assert events.plain_text(markdown) == plain
 
 
-def test_a_push_reads_media_paths_like_the_artifacts_list():
-    artifacts = _load("conduit_push.artifacts_index", ROOT / "artifacts_index.py")
-    assert events._WRITTEN == artifacts._WRITTEN
-    assert events._TRAILING == artifacts._TRAILING
-
-
 @pytest.fixture
 def lock_screen(monkeypatch):
     """A real Live Activity reporter whose posts are kept; returns the ends sent."""

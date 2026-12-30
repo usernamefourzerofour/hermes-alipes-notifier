@@ -18,7 +18,7 @@ from hermes_constants import get_hermes_home
 
 from . import (code_chats, explicit_progress, bot_chat_adopt, bot_chat_desktop, device_asks, call_tool, carried_display, carried_rows, call_watches, calls, chat_done_tool, chat_mute, chat_on_screen, clarify_loop, client, compacting_shown, compaction_skip, conduit_first, conduit_here, cron_bot_chat, cron_push_outcomes, cron_recovery_scope, cron_runs, goal_continuations,
                desktop_selected, dictation_vocabulary, event_routes, event_routes_tool, feed_manage_tool, feed_tool, forks, guest_admissions, guest_phone_tool, guest_reminders_tool, guest_rules, health_tool, helper_holds, helper_routes, hidden_silence, hook_gap, inbox_tool, leaked_calls, link_ask_tool, link_asks, live_activity, live_steps,
-               location_tool, maps_tool, memory_scan, notifications_clear, notify_tool, page_tool, phone_tool, present_tool, profile_copies, project_pins,                quiet_turns, reply_sources, reply_speed, resume_trace, review_notices,
+               location_tool, maps_tool, memory_scan, notifications_clear, notify_tool, phone_tool, present_tool, profile_copies, project_pins,                quiet_turns, reply_sources, reply_speed, resume_trace, review_notices,
                room_asks, room_chats, room_cleanup, room_cutoff, room_free_busy, room_identity, room_invites,
                room_memory, room_planner, room_posts, room_pushes, room_rules, room_tool, standing_notes,
                push_place, room_wakeups, session_titles, settings_tool, show_tool, thread_turns, tool_dispatch, turn_surface, voice_archive,
@@ -264,9 +264,6 @@ def register(ctx: Any) -> None:
     # The agent marks its chat done in Conduit's Sessions list, when the user
     # or their own instructions ask (hermes-conduit: Done chats).
     chat_done_tool.register(ctx, is_child=_is_child)
-    # Pages: HTML documents Hermes publishes and keeps updating, which the
-    # user opens in Conduit's Pages and in a chat (hermes-conduit: Pages).
-    page_tool.register(ctx, is_child=_is_child)
     # Where the user is, as Conduit shares it, with place rules and its skill.
     location_tool.register(ctx, is_child=_is_child, profile=_current_profile,
                            skill_path=Path(__file__).resolve().parent / "skills" / location_tool.SKILL_NAME / "SKILL.md")

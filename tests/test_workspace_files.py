@@ -1363,9 +1363,8 @@ def test_a_files_policy_hermes_cant_read_refuses_rather_than_lifting_the_limit(t
     assert exc.value.status == 503
     # Conduit's plugin page says so (the capabilities route's `degraded`), until the policy reads again.
     assert degraded.current() == ["workspace-files"]
-    # Neither a tapped file name nor a saved artifact's copy reads a file meanwhile.
+    # Nor does a tapped file name read a file meanwhile.
     assert api.workspace._host_file_check(None)(str(tree / "notes.txt")) is False
-    assert api.workspace._pin_source(None)(str(tree / "notes.txt")) == (None, "unreadable")
     # A policy whose answer has another shape is as unknown.
     _hermes_files(monkeypatch, lambda *a, **k: object())
     with pytest.raises(api.core.TokenError):
@@ -1413,7 +1412,6 @@ def test_managed_boundary_falls_back_to_web_server_and_fails_closed_when_env_roo
     assert "hermes_cli.web_server" not in sys.modules
     assert degraded.current() == ["workspace-files"]
     assert api.workspace._host_file_check(None)(str(tree / "notes.txt")) is False
-    assert api.workspace._pin_source(None)(str(tree / "notes.txt")) == (None, "unreadable")
 
     # Clearing HERMES_DASHBOARD_FILES_ROOT on an older Hermes clears the degraded flag too.
     monkeypatch.delenv("HERMES_DASHBOARD_FILES_ROOT", raising=False)
@@ -1770,7 +1768,7 @@ def _agreed(checked):
 
 
 @pytest.mark.parametrize("shell", [_LocalShell, _BsdShell])
-def test_ssh_checks_and_deletes_artifacts_as_this_host_does(tree, shell):
+def test_ssh_checks_and_deletes_chat_files_as_this_host_does(tree, shell):
     remote, real = wf.SshWorkspace(shell(tree)), tree.resolve()
     odd = tree / "it's $(a) \"b\" \t c.txt"
     odd.write_text("12345")

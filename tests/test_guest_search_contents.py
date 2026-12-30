@@ -10,7 +10,7 @@ import pytest
 from test_guest_rules import FAILED, _search, home, ledger, plugin, pushed  # noqa: F401
 
 HIDDEN, REMINDER = "hidden palladium", "[Reminder for Mei: shown in the chat, no reply asked for]\nWater the plants"
-END = importlib.import_module("conduit_push.artifacts_index").SUMMARY_END_MARKER
+END = importlib.import_module("conduit_push.chat_files").SUMMARY_END_MARKER
 
 
 @pytest.fixture

@@ -89,8 +89,6 @@ they run:
                           folder, for the coding workspace
     workspace_preview     Pages from the host: a dev server on the Hermes
                           host, for the coding workspace's Browser tabs
-    pages                 Pages: the HTML documents Hermes published with
-                          conduit_page_publish, their versions and each page's data
     waiting               Hermes is waiting on you: every chat with an
                           approval or a question waiting, and the bot's
                           workstreams that wait on the user, for the Needs

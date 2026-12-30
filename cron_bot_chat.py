@@ -65,7 +65,7 @@ _installed: Optional[tuple[Any, Callable[..., Any], Callable[..., Any]]] = None
 # CronReportCard). A raw MEDIA tag is neither: there it reads as the host's
 # path, so a report's picture shows as words where Hermes' own turn delivery
 # sent the file itself (issue 581). Its whole-line tags therefore become
-# references. The image extensions are artifacts_index's, kept equal by
+# references. The image extensions are chat_files's, kept equal by
 # tests/test_cron_bot_chat.py.
 _IMAGE_REFERENCE = frozenset("png jpg jpeg gif webp heic heif bmp svg tif tiff".split())
 

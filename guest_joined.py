@@ -28,7 +28,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any, Callable, NamedTuple, Optional
 
-from . import artifacts_index, carried_display, guest_turns
+from . import chat_files, carried_display, guest_turns
 
 logger = logging.getLogger(__name__)
 
@@ -232,12 +232,12 @@ def _own_words(content: str) -> str:
     """A row's own words, without the summary a compaction folded into it; "" for a summary alone. Only a row that starts
     as such a summary does has one: any other can quote its markers."""
     head = content[:400].lstrip()
-    if artifacts_index.LCM_SUMMARY_HEADER.match(head):
+    if chat_files.LCM_SUMMARY_HEADER.match(head):
         return ""
-    if content.startswith(artifacts_index.MERGED_PRIOR_HEADER):
+    if content.startswith(chat_files.MERGED_PRIOR_HEADER):
         return carried_display._unfolded(content)
-    if head.startswith(artifacts_index.HERMES_SUMMARY_HEADS):
-        return carried_display._unfolded(content) if artifacts_index.SUMMARY_END_MARKER in content else ""
+    if head.startswith(chat_files.HERMES_SUMMARY_HEADS):
+        return carried_display._unfolded(content) if chat_files.SUMMARY_END_MARKER in content else ""
     return content
 
 

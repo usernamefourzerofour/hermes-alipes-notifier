@@ -168,7 +168,7 @@ def test_one_message_with_paragraphs_and_an_archived_copy_stays_whole(chat):
 def test_a_message_a_compaction_folded_into_its_summary_is_shown_by_its_own_copy(chat):
     """As one in the middle of a turn leaves it: the summary's own row, whose list has the turn's message."""
     asked = chat.put(*MEI, live=False)
-    marker = guest_joined.carried_display.artifacts_index.SUMMARY_END_MARKER
+    marker = guest_joined.carried_display.chat_files.SUMMARY_END_MARKER
     chat.put(f"[CONTEXT COMPACTION] They talked.\n\n{marker}\n\nThe task under way:\n{MEI[0]}", uid="summary", absorbed=[asked])
     chat.served[-1]["content"] = "The task under way:\n" + MEI[0]
     assert chat.seen() == [M]
@@ -204,7 +204,7 @@ def test_a_chat_that_went_on_under_a_new_id_finds_its_first_messages(chat):
 
 
 def test_a_summary_folded_into_the_row_is_no_part_of_it(chat):
-    marker = guest_joined.carried_display.artifacts_index.SUMMARY_END_MARKER
+    marker = guest_joined.carried_display.chat_files.SUMMARY_END_MARKER
     chat.join((HIDDEN, "hidden", None), MEI, content=f"[CONTEXT COMPACTION] They talked.\n\n{marker}\n\n{HIDDEN}\n\n{MEI[0]}")
     assert chat.seen() == [("user", BY_MEI, "mine")]
 
@@ -345,7 +345,7 @@ def test_context_hermes_added_to_a_message_sent_with_a_picture_is_no_ones_words(
 
 
 def test_words_that_quote_a_summarys_end_are_whole(chat):
-    marker = guest_joined.carried_display.artifacts_index.SUMMARY_END_MARKER
+    marker = guest_joined.carried_display.chat_files.SUMMARY_END_MARKER
     text = f"[Mei is writing.]\nwhat does\n{marker}\nmean?"
     chat.join((HIDDEN, "hidden", None), (text, *SENT))
     assert chat.seen() == [("user", BY_MEI, text.partition("\n")[2])]
@@ -395,7 +395,7 @@ def test_a_list_that_misses_one_of_its_messages_is_filled_from_the_stored_ones(c
 def test_a_reminder_a_summary_was_folded_into_is_still_the_bots(chat):
     """As Hermes' own compaction leaves one that was the first message it kept: the API server serves its words alone."""
     uid = chat.put(*REMINDER, live=False)
-    marker = guest_joined.carried_display.artifacts_index.SUMMARY_END_MARKER
+    marker = guest_joined.carried_display.chat_files.SUMMARY_END_MARKER
     chat.put(f"[CONTEXT COMPACTION] They talked.\n\n{marker}\n\n{REMINDER[0]}", uid=uid)
     chat.served[-1].update(content=REMINDER[0], display_kind=None)
     chat.put(*MEI)

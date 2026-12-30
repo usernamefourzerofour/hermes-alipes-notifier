@@ -77,7 +77,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
 try:
-    from . import artifacts_index, on_duty
+    from . import chat_files, on_duty
 except ImportError:  # this file loaded on its own, by path (tests, the upstream contract)
     import importlib.util as _util
     import pathlib as _pathlib
@@ -88,7 +88,7 @@ except ImportError:  # this file loaded on its own, by path (tests, the upstream
         spec.loader.exec_module(module)
         return module
 
-    artifacts_index, on_duty = _beside("artifacts_index"), _beside("on_duty")
+    chat_files, on_duty = _beside("chat_files"), _beside("on_duty")
 
 logger = logging.getLogger(__name__)
 
@@ -191,11 +191,11 @@ def _metadata(value: Any) -> dict:
 
 
 def _unfolded(content: str) -> str:
-    """A row's own words, without the summary Hermes' own compaction can fold into it (``artifacts_index._own_text``, whole)."""
-    header, delimiter = artifacts_index.MERGED_PRIOR_HEADER, artifacts_index.MERGED_SUMMARY_DELIMITER
+    """A row's own words, without the summary Hermes' own compaction can fold into it (``chat_files._own_text``, whole)."""
+    header, delimiter = chat_files.MERGED_PRIOR_HEADER, chat_files.MERGED_SUMMARY_DELIMITER
     if content.startswith(header) and delimiter in content:
         return content[len(header):content.index(delimiter)].strip()
-    _, marker, words = content.partition(artifacts_index.SUMMARY_END_MARKER)
+    _, marker, words = content.partition(chat_files.SUMMARY_END_MARKER)
     return words.lstrip() if marker else content
 
 

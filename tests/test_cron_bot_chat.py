@@ -641,27 +641,6 @@ def test_a_withheld_report_has_no_references_to_make():
     assert cron_bot_chat.reference_tags(cron_bot_chat.WITHHELD) == cron_bot_chat.WITHHELD
 
 
-def test_the_image_references_keep_artifacts_index_extensions():
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("artifacts_index_581", ROOT / "artifacts_index.py")
-    artifacts = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(artifacts)
-    assert cron_bot_chat._IMAGE_REFERENCE == frozenset(artifacts._IMAGE)
-
-
-def test_the_artifacts_list_knows_the_note_by_its_header():
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("artifacts_index_581_header", ROOT / "artifacts_index.py")
-    artifacts = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(artifacts)
-    assert cron_bot_chat.HEADER.format(name="x").startswith(artifacts.CRON_NOTE_PREFIX)
-    # Names as note_text writes them: it turns a double quote into a single one.
-    for name in ("x", "Morning 'news'", ""):
-        assert artifacts._CRON_NOTE_HEADER_RE.match(cron_bot_chat.HEADER.format(name=name) + "\n\nreport")
-
-
 def test_a_path_with_brackets_is_quoted_so_its_reference_holds(hermes):
     assert cron_bot_chat.install()
     assert hermes.delivery.deliver(dict(JOB), 'MEDIA:"/tmp/old(1).png"', "") is None

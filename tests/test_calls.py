@@ -1007,7 +1007,7 @@ def test_register_adds_the_tool_and_its_skill():
     plugin.register(ctx)
     assert [tool["name"] for tool in tools] == ["conduit_call_user", "conduit_call_watch", "conduit_watch_report",
                                                   "conduit_settings", "conduit_present", "conduit_show", "conduit_notify", "conduit_health",
-                                                  "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_page_publish", "conduit_page_list", "conduit_page_read", "conduit_page_data", "conduit_location", "conduit_maps", "conduit_calendar",
+                                                  "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_location", "conduit_maps", "conduit_calendar",
                                                   "conduit_phone", "conduit_contacts", "conduit_photos", "conduit_room",
                                                   "conduit_ask_owner", "conduit_free_busy", "conduit_ask_linked", "conduit_reminders", "conduit_guest_phone"]
     tool = tools[0]
@@ -1046,7 +1046,7 @@ def test_a_hermes_without_the_display_fields_still_gets_the_tool(home, paired):
                                 register_cli_command=lambda **kwargs: None, register_tool=register_tool)
     plugin.register(ctx)
     assert [name for name, _ in tools] == ["conduit_call_user", "conduit_call_watch", "conduit_watch_report", "conduit_settings",
-                                           "conduit_present", "conduit_show", "conduit_notify", "conduit_health", "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_page_publish", "conduit_page_list", "conduit_page_read", "conduit_page_data", "conduit_location", "conduit_maps", "conduit_calendar", "conduit_phone",
+                                           "conduit_present", "conduit_show", "conduit_notify", "conduit_health", "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_location", "conduit_maps", "conduit_calendar", "conduit_phone",
                                            "conduit_contacts", "conduit_photos", "conduit_room", "conduit_ask_owner",
                                            "conduit_free_busy", "conduit_ask_linked", "conduit_reminders", "conduit_guest_phone"]
     handler = tools[0][1]

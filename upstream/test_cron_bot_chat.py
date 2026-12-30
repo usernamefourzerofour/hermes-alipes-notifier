@@ -283,27 +283,3 @@ def test_hermes_keeps_a_notes_type_through_a_compaction(known_failure: Any) -> N
 
     kinds = [project_compaction_message_for_display(_folded(force)).get("display_kind") for force in (False, True)]
     known_failure(kinds == ["internal_notification"] * 2, "folded note untyped", f"display kinds {kinds!r}")
-
-
-@pytest.mark.skipif(not _shows_reports(), reason="this Hermes writes no cron note into a chat")
-def test_the_artifacts_list_reads_a_note_a_compaction_folded() -> None:
-    # The Artifacts list reads the stored row, Hermes' wrapper and all: the
-    # report's files stay the run's deliveries, in both shapes Hermes
-    # writes, and the summary's file is nobody's.
-    import importlib.util
-    import sys
-
-    from agent import context_compressor
-
-    spec = importlib.util.spec_from_file_location("conduit_artifacts_index", ROOT / "artifacts_index.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    assert module.MERGED_PRIOR_HEADER == context_compressor._MERGED_PRIOR_CONTEXT_HEADER
-    assert module.MERGED_SUMMARY_DELIMITER == context_compressor._MERGED_SUMMARY_DELIMITER
-    assert module.SUMMARY_END_MARKER == context_compressor._SUMMARY_END_MARKER
-    for force in (False, True):
-        assert sorted(module.user_items(_folded(force)["content"])) == [
-            ("delivered", "document", "/var/quiz.pdf", ""),
-            ("delivered", "image", "/cards/quiz.png", ""),
-        ], f"force_user_leading={force}"

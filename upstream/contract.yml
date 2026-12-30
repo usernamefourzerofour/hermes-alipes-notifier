@@ -323,9 +323,7 @@ notes:
     transform_llm_output writes them into the reply, which Hermes then stores and sends as the final text. An MCP tool runs only when
     its own server marks it read-only, read from tools.mcp_tool's _mcp_tool_server_names and
     _tool_read_only_hints (what Hermes' trust gate reads). Where those are gone, no MCP tool runs and the
-    card keeps the values it starts with. A card kept as a page asks again with no chat running
-    (page_card.refresh, POST /pages/{id}/refresh), so its MCP servers are found first through
-    hermes_cli.mcp_startup's ensure_mcp_discovery_before_agent_build; without it they keep their last values.
+    card keeps the values it starts with.
   hermes tools the plugin runs: >-
     tool_dispatch.py runs each Hermes tool the plugin uses on someone's behalf as a tool call, through
     handle_function_call (tools.calls since v0.23.6, model_tools before), so every plugin's pre_tool_call
@@ -594,7 +592,7 @@ notes:
     one of those places stops working (the speech server says its key file can't be used), never a key
     sent from a refused file.
   workspace files: >-
-    The Folder tab in Conduit's Artifacts (feature map: "Workspace files"). /workspace/* reads a
+    Conduit's Folder tab (feature map: "Workspace files"). /workspace/* reads a
     profile's SSH workspace through hermes_cli.web_routers.files._fs_backend (and the adapter's
     normalize, _normalize before Hermes made it public, and _execute), maps a Docker profile's container paths with
     hermes_cli.web_server_files._agent_fs_path, keeps a locked or hosted install's roots inside
@@ -1168,7 +1166,7 @@ known_failures:
     issue: kaishi00/hermes-conduit (cron report drawn as the user's bubble, 2026-11-15)
     upstream: agent/compaction_display.py project_compaction_message_for_display drops the display_kind of a note whose row carries the summary
     since: the canary with gateway/session_cron.py's local-chat note
-    workaround: Conduit reads the note by its metadata or first line (MessageNormalizer.isUntypedNote); artifacts_index.py _own_text reads the stored row
+    workaround: Conduit reads the note by its metadata or first line (MessageNormalizer.isUntypedNote)
 
   - test: test_hermes_lists_memory_providers_without_parsing_the_plugin
     signature: plugin parsed
@@ -1232,7 +1230,7 @@ imports:
     optional: ["Platform"]
   gateway.platforms.base:
     required: ["get_image_cache_dir"]
-    optional: ["BasePlatformAdapter", "validate_media_delivery_path"]
+    optional: ["validate_media_delivery_path"]
   gateway.response_filters:
     optional: ["is_autonomous_silence_response", "is_intentional_silence_response", "strip_trailing_silence_marker"]
   gateway.restart:
@@ -1515,14 +1513,6 @@ module_paths:
 
 # The plugin's routes under /api/plugins/conduit_push/, from dashboard/.
 routes:
-  - GET /artifacts
-  - GET /artifacts/file
-  - POST /artifacts/files/check
-  - POST /artifacts/files/delete
-  - DELETE /artifacts/pins
-  - GET /artifacts/pins
-  - POST /artifacts/pins
-  - POST /artifacts/removed
   - GET /boards/card-state
   - POST /boards/card-state
   - GET /boards/checklists
@@ -1652,16 +1642,6 @@ routes:
   - GET /notifications/quiet-turns
   - GET /notifications/reply-sources
   - PUT /notifications/reply-sources
-  - GET /pages
-  - POST /pages
-  - DELETE /pages/{page_id}
-  - GET /pages/{page_id}
-  - GET /pages/{page_id}/card
-  - GET /pages/{page_id}/data
-  - DELETE /pages/{page_id}/data/{key}
-  - PUT /pages/{page_id}/data/{key}
-  - GET /pages/{page_id}/html
-  - POST /pages/{page_id}/refresh
   - POST /pair
   - POST /pair/main
   - POST /pair/remove

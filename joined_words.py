@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .artifacts_index import MERGED_PRIOR_HEADER, MERGED_SUMMARY_DELIMITER, SUMMARY_END_MARKER
+from .chat_files import MERGED_PRIOR_HEADER, MERGED_SUMMARY_DELIMITER, SUMMARY_END_MARKER
 
 DRAWN = "withheld_prompt"
 _JOINT = "\n\n"

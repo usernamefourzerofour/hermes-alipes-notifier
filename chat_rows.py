@@ -92,7 +92,7 @@ def _not_summary(alias: str = "") -> str:
 # Hermes' compaction folds its summary into the first row it keeps when no
 # role alternates (agent/context_compressor.py, _merge_summary_into_tail_row),
 # a user row or a reply: the row's words between a header and a delimiter
-# with the summary after, or the summary, an end marker and the row's words (artifacts_index reads
+# with the summary after, or the summary, an end marker and the row's words (chat_files reads
 # the same shapes, held equal by upstream/test_cron_bot_chat.py).
 _MERGED_PRIOR_HEADER = "[PRIOR CONTEXT \u2014 for reference only; not a new message]"
 _MERGED_SUMMARY_DELIMITER = "[END OF PRIOR CONTEXT \u2014 COMPACTION SUMMARY BELOW]"

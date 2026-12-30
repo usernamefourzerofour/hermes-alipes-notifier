@@ -1,4 +1,4 @@
-"""Artifacts and workspace files."""
+"""Files named in a chat, and workspace files."""
 
 from __future__ import annotations
 
@@ -6,14 +6,11 @@ import asyncio
 import base64
 import binascii
 import importlib.util
-import json
 import math
 import os
 import sqlite3
-import stat
 import sys
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -26,332 +23,40 @@ logger = core.logger
 router = core.router
 
 
-# --- Artifacts ---------------------------------------------------------------
-#
-# GET /artifacts lists what a profile's chats produced (artifacts_index.py
-# in the plugin's folder): files Hermes sent or wrote, the HTML pages it drew,
-# files the user attached and links, newest first. Conduit's Artifacts screen
-# reads every chat (no session_id) and a chat's own sheet reads one (each id
-# it's known by as a session_id, with the sessions it continues). Paged by
-# message id: pass the previous page's next_before as before. missing=hide
-# leaves out files no longer on the host (an older plugin ignores it), and
-# removed=show lists what Remove from Artifacts took out, marked. A
-# profile whose files are on its SSH machine lists them without exists/size:
-# this host can't say, and Conduit reads a row without exists as present.
+# --- Files a chat names ---
 
-ARTIFACTS_LIMIT = 60
-ARTIFACTS_WINDOW_S = 60.0
+CHAT_FILES_LIMIT = 60
+CHAT_FILES_WINDOW_S = 60.0
 # The ids one chat is known by (its runtime and stored ids).
-ARTIFACTS_MAX_SESSIONS = 16
-ARTIFACTS_MAX_ID_LENGTH = 200
+CHAT_FILES_MAX_SESSIONS = 16
+CHAT_FILES_MAX_ID_LENGTH = 200
 # Each read is bounded (rows scanned, sqlite's busy wait); this backstops it.
-ARTIFACTS_TIMEOUT_S = 25.0
-_artifacts_limiter = core._MintLimiter(ARTIFACTS_LIMIT, ARTIFACTS_WINDOW_S,
-                                  message="Too many artifact requests; try again shortly")
+CHAT_FILES_TIMEOUT_S = 25.0
 # File lookups (GET /workspace/resolve) share the readers, with a bucket
 # of their own.
-_resolve_limiter = core._MintLimiter(ARTIFACTS_LIMIT, ARTIFACTS_WINDOW_S,
+_resolve_limiter = core._MintLimiter(CHAT_FILES_LIMIT, CHAT_FILES_WINDOW_S,
                                      message="Too many file lookups; try again shortly")
-_artifacts_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="conduit-artifacts")
+_chat_files_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="conduit-chat-files")
 # A timed-out read keeps its worker until it ends, so a request finding both
 # busy is turned away rather than queued behind them.
-_artifacts_slots = threading.BoundedSemaphore(2)
-_artifacts_module: Any = None
-_artifacts_module_lock = threading.Lock()
-# A Hermes without workspace file routing can't map a sandbox's paths; say
-# so once rather than on every read.
-_artifacts_unrouted_logged = False
+_chat_files_slots = threading.BoundedSemaphore(2)
+_chat_files_module: Any = None
+_chat_files_module_lock = threading.Lock()
 
 
-def _artifacts_index() -> Any:
-    """artifacts_index.py in the plugin's folder, loaded once."""
-    global _artifacts_module
-    with _artifacts_module_lock:
-        if _artifacts_module is None:
-            path = os.path.join(core._plugin_root(), "artifacts_index.py")
-            spec = importlib.util.spec_from_file_location("conduit_push_dashboard_artifacts_index", path)
+def _chat_files() -> Any:
+    """chat_files.py in the plugin's folder, loaded once."""
+    global _chat_files_module
+    with _chat_files_module_lock:
+        if _chat_files_module is None:
+            path = os.path.join(core._plugin_root(), "chat_files.py")
+            spec = importlib.util.spec_from_file_location("conduit_push_dashboard_chat_files", path)
             if spec is None or spec.loader is None or not os.path.isfile(path):
-                raise core.TokenError(501, "This plugin install is missing artifacts_index.py; update the plugin")
+                raise core.TokenError(501, "This plugin install is missing chat_files.py; update the plugin")
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            _artifacts_module = module
-        return _artifacts_module
-
-
-def _workstreams(home: Any) -> List[str]:
-    """The profile's bots' workstreams, left out of its Artifacts list as
-    hidden chats are: Hermes shows a resolved one (notifier #540)."""
-    try:
-        return core._plugin_package_module("old_workstreams").session_ids(home)
-    except Exception:  # an unreadable registry leaves nothing out
-        logger.debug("Conduit artifacts couldn't read the bots' workstreams", exc_info=True)
-        return []
-
-
-def _artifact_stat(profile: Optional[str]) -> Optional[Callable[[str], Optional[int]]]:
-    """How /artifacts and Saved read whether a file is still there and its
-    size: on this host, through Hermes' own mapping of a sandbox's container
-    paths (``_agent_fs_path``), as the Folder's routes do. None for a profile
-    whose files are on its SSH machine: this host isn't where they are, so a
-    row says nothing rather than calling a real file gone (notifier#1362)."""
-    try:
-        from hermes_cli.web_routers.files import _fs_backend, _fs_profile_home
-    except Exception:
-        # An older Hermes has no remote routing: every path is this host's,
-        # and a sandbox's container path can't be mapped, so a Docker
-        # profile's files still read as gone here.
-        global _artifacts_unrouted_logged
-        if not _artifacts_unrouted_logged:
-            _artifacts_unrouted_logged = True
-            logger.warning("Conduit artifacts: Hermes has no workspace file routing; "
-                           "a sandbox profile's files may read as missing")
-        home, _agent_fs_path = None, None
-    else:
-        try:
-            remote = _fs_backend(profile) is not None
-            home = None if remote else _fs_profile_home(profile)
-        except Exception:
-            # Which machine owns the files can't be told: say nothing.
-            logger.debug("Conduit artifacts: couldn't tell where the profile's files are", exc_info=True)
-            return None
-        if remote:
-            return None
-        try:
-            from hermes_cli.web_server_files import _agent_fs_path
-        except Exception:
-            # An older Hermes without Docker path mapping: paths are this host's.
-            _agent_fs_path = None
-
-    try:
-        index = _artifacts_index()
-    except core.TokenError:
-        index = None
-
-    def file_size(path: str) -> Optional[int]:
-        try:
-            target = str(_agent_fs_path(path, profile_home=home)) if _agent_fs_path is not None else path
-        except Exception:
-            # Hermes refuses a path it can't place (a container path with no
-            # mount): not a file on this host, so it isn't there.
-            return None
-        if index is not None:
-            return index._file_size(target)
-        try:
-            info = os.stat(os.path.expanduser(target))
-        except (OSError, ValueError):
-            return None
-        return info.st_size if stat.S_ISREG(info.st_mode) else None
-
-    return file_size
-
-
-def _artifact_sizes(profile: Optional[str]) -> Optional[Callable[[List[str]], Optional[Dict[str, Optional[int]]]]]:
-    """For a profile whose files are on its SSH machine: one bounded step
-    there per page, answering each file's size or that it's gone, or None
-    when the machine doesn't answer (notifier issue 1372). None for any
-    other profile, which ``_artifact_stat`` reads on this host."""
-    try:
-        from hermes_cli.web_routers.files import _fs_backend
-        remote = _fs_backend(profile)
-    except Exception:
-        return None
-    if remote is None:
-        return None
-    try:
-        return _workspace_files().SshWorkspace(remote).sizes
-    except Exception:  # noqa: BLE001 - no workspace module: the rows say nothing, as before
-        return None
-
-
-def list_artifacts(before: Optional[int] = None, session_ids: Optional[List[str]] = None,
-                   kind: Optional[str] = None, q: str = "", limit: Optional[int] = None,
-                   missing: Optional[str] = None, profile: Optional[str] = None,
-                   removed: Optional[str] = None) -> Dict[str, Any]:
-    """One page of the profile's artifacts (called inside the profile scope)."""
-    from hermes_constants import get_hermes_home
-
-    index = _artifacts_index()
-    if kind and kind not in index.GROUPS:
-        raise core.TokenError(400, "kind must be images, videos, audios, pages, files or links")
-    if missing not in (None, "", "show", "hide"):
-        raise core.TokenError(400, "missing must be show or hide")
-    if removed not in (None, "", "show", "hide"):
-        raise core.TokenError(400, "removed must be show or hide")
-    try:
-        conn = index.open_db(get_hermes_home())
-    except FileNotFoundError:
-        return {"items": [], "next_before": None}
-    try:
-        ids = [sid.strip() for sid in session_ids or []
-               if sid and sid.strip() and len(sid) <= ARTIFACTS_MAX_ID_LENGTH][:ARTIFACTS_MAX_SESSIONS]
-        if session_ids and not ids:
-            # A chat asked for by ids none of which can name one: never
-            # every chat instead.
-            return {"items": [], "next_before": None}
-        return index.list_artifacts(conn, before=before, session_ids=ids, group=kind or None,
-                                    query=q or "", limit=index.DEFAULT_LIMIT if limit is None else limit,
-                                    include_missing=missing != "hide",
-                                    removed=_artifact_pins().RemovedStore(core._calls_home()).view(),
-                                    show_removed=removed == "show",
-                                    stat=(stat := _artifact_stat(profile)),
-                                    sizes=_artifact_sizes(profile) if stat is None else None,
-                                    workstreams=[] if ids else _workstreams(get_hermes_home()))
-    finally:
-        conn.close()
-
-
-# GET /artifacts/file?path= says whether one file is in the profile's list, and
-# answers its row as the list gives it, or null: a Live Page's
-# window.hermes.openFile opens nothing else (hermes-conduit: Pages).
-ARTIFACT_FILE_READ_S = 15.0
-_artifact_file_limiter = core._MintLimiter(ARTIFACTS_LIMIT, ARTIFACTS_WINDOW_S,
-                                           message="Too many file lookups; try again shortly")
-
-
-def find_artifact_file(path: str, profile: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """The list's row for ``path`` (called inside the profile scope)."""
-    from hermes_constants import get_hermes_home
-
-    index = _artifacts_index()
-    if not index._is_local_path(path) or len(path) > index.MAX_PATH_CHARS or "\x00" in path:
-        raise core.TokenError(400, "path must be a file's full path")
-    try:
-        conn = index.open_db(get_hermes_home())
-    except FileNotFoundError:
-        return None
-    deadline = time.monotonic() + ARTIFACT_FILE_READ_S
-    try:
-        return index.find_file(conn, path, give_up=lambda: time.monotonic() > deadline,
-                               removed=_artifact_pins().RemovedStore(core._calls_home()).view(),
-                               stat=(stat := _artifact_stat(profile)),
-                               sizes=_artifact_sizes(profile) if stat is None else None,
-                               workstreams=_workstreams(get_hermes_home()))
-    finally:
-        conn.close()
-
-
-async def _read_artifacts(limiter: Any, profile: Optional[str], read: Callable[[], Any],
-                          route: str = "list", doing: str = "Listing artifacts") -> Any:
-    """``read`` in the profile's scope on the artifacts readers, its failures as HTTP statuses that name it."""
-    # The slot is freed exactly once: by the read when it ran, else by this
-    # request (a read it gave up on before it started never runs).
-    state = {"started": False, "abandoned": False}
-    state_lock = threading.Lock()
-
-    def job() -> Any:
-        with state_lock:
-            if state["abandoned"]:
-                return None
-            state["started"] = True
-        try:
-            return read()
-        finally:
-            _artifacts_slots.release()
-
-    try:
-        await core._scoped_acquire(limiter, profile)
-        if not _artifacts_slots.acquire(blocking=False):
-            raise HTTPException(status_code=503, detail="Hermes is still reading artifacts; try again shortly",
-                                headers={"Cache-Control": "no-store"})
-        try:
-            return await asyncio.wait_for(core._run_scoped(profile, job, _artifacts_executor),
-                                          timeout=ARTIFACTS_TIMEOUT_S)
-        except BaseException:
-            with state_lock:
-                if not state["started"]:
-                    state["abandoned"] = True
-                    _artifacts_slots.release()
-            raise
-    except HTTPException:
-        raise
-    except (asyncio.TimeoutError, TimeoutError):
-        logger.warning("Conduit artifacts read timed out")
-        raise HTTPException(status_code=504, detail=f"{doing} took too long; try again",
-                            headers={"Cache-Control": "no-store"})
-    except core.TokenError as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc), headers={"Cache-Control": "no-store"})
-    except sqlite3.Error as exc:
-        logger.warning("Conduit artifacts couldn't read the session store: %s", type(exc).__name__)
-        raise HTTPException(status_code=503, detail="Hermes' session store is busy; try again shortly",
-                            headers={"Cache-Control": "no-store"})
-    except Exception as exc:
-        raise core._unexpected(route, exc, feature="Artifacts")
-
-
-@router.get("/artifacts")
-async def get_artifacts(response: Response, profile: Optional[str] = None, before: Optional[int] = None,
-                        session_id: Optional[List[str]] = Query(None), kind: Optional[str] = None,
-                        q: Optional[str] = None, limit: Optional[int] = None,
-                        missing: Optional[str] = None, removed: Optional[str] = None) -> Dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    page = await _read_artifacts(_artifacts_limiter, profile, lambda: list_artifacts(
-        before, session_id, kind, q or "", limit, missing, profile, removed))
-    return {"ok": True, **page}
-
-
-@router.get("/artifacts/file")
-async def get_artifact_file(response: Response, path: str, profile: Optional[str] = None) -> Dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    return {"ok": True, "file": await _read_artifacts(
-        _artifact_file_limiter, profile, lambda: find_artifact_file(path, profile),
-        "file lookup", "Finding that file")}
-
-
-# /artifacts/pins: the artifacts the user saved (artifact_pins.py in the
-# plugin's folder, hermes-conduit#2467), shared by every device signed in to
-# the profile. GET lists them, the one saved last first; POST saves one (its
-# row from /artifacts, as {"item": …, "note": …}) and keeps a copy of a file
-# so it opens after its chat or file is gone, or changes a saved one's note;
-# DELETE ?id=<path or URL> unsaves it and removes the copy.
-
-ARTIFACT_PINS_LIMIT = 60
-ARTIFACT_PINS_WINDOW_S = 60.0
-ARTIFACT_PINS_MAX_BODY_BYTES = 32 * 1024
-_artifact_pins_limiter = core._MintLimiter(ARTIFACT_PINS_LIMIT, ARTIFACT_PINS_WINDOW_S,
-                                           message="Too many saved-artifact requests; try again shortly")
-_artifact_pins_module: Any = None
-# Saves copy files: two at a time on workers of their own, so a slow copy
-# never holds the shared workers; a third is turned away rather than queued.
-_artifact_pins_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="conduit-artifact-pins")
-_artifact_pins_slots = threading.BoundedSemaphore(2)
-# A view may wait on a profile's SSH machine (notifier issue 1372): views get
-# workers of their own too, so an unreachable machine never holds the
-# shared ones, and a fifth at once is turned away.
-_artifact_pins_view_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="conduit-artifact-pins-view")
-_artifact_pins_view_slots = threading.BoundedSemaphore(4)
-
-
-def _artifact_pins() -> Any:
-    """artifact_pins.py in the plugin's folder, loaded once."""
-    global _artifact_pins_module
-    with _artifacts_module_lock:
-        if _artifact_pins_module is None:
-            path = os.path.join(core._plugin_root(), "artifact_pins.py")
-            spec = importlib.util.spec_from_file_location("conduit_push_dashboard_artifact_pins", path)
-            if spec is None or spec.loader is None or not os.path.isfile(path):
-                raise core.TokenError(501, "This plugin install is missing artifact_pins.py; update the plugin")
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            _artifact_pins_module = module
-        return _artifact_pins_module
-
-
-def artifact_pins(action: str, body: Any = None, profile: Optional[str] = None) -> Dict[str, Any]:
-    """Runs inside the profile scope: the pins are the profile's."""
-    module = _artifact_pins()
-    # Only a row this answers is described, so only those need the stat.
-    stat = _artifact_stat(profile) if action in ("save", "view") else None
-    store = module.PinStore(core._calls_home(), sensitive=_secret_path,
-                            source=_pin_source(profile) if action == "save" else (lambda path: (None, "unreadable")),
-                            stat=stat, sizes=_artifact_sizes(profile) if action == "view" and stat is None else None)
-    try:
-        if action == "save":
-            return store.save(body)
-        if action == "remove":
-            return store.remove(body)
-        return store.view()
-    except module.PinError as exc:
-        raise core.TokenError(409 if exc.code == "too_many" else 400, str(exc))
+            _chat_files_module = module
+        return _chat_files_module
 
 
 class _BoundaryUnknown(Exception):
@@ -411,50 +116,6 @@ def _note_degraded(unknown: bool) -> None:
         logger.debug("Conduit workspace files: couldn't note the Folder's state", exc_info=True)
 
 
-def _pin_source(profile: Optional[str]) -> Callable[[str], tuple]:
-    """Where on this host a saved file is read from for its copy: only a
-    file the Folder would open, as _host_file_check decides. A profile whose
-    files are on its SSH machine, or a path past a hosted install's folder,
-    is saved without a copy."""
-    try:
-        from hermes_cli.web_routers.files import _fs_backend, _fs_profile_home
-        remote = _fs_backend(profile) is not None
-        home = None if remote else _fs_profile_home(profile)
-    except Exception:
-        # Without Hermes' own routing an SSH profile's path would be read on
-        # this host: copy nothing.
-        return lambda path: (None, "unreadable")
-    if remote:
-        return lambda path: (None, "remote")
-    try:
-        from hermes_cli.web_server_files import _agent_fs_path
-    except Exception:
-        _agent_fs_path = None
-    try:
-        boundary = _managed_boundary()
-    except _BoundaryUnknown:
-        # Saved without a copy: where the copy may come from isn't known.
-        return lambda path: (None, "unreadable")
-
-    def source(path: str) -> tuple:
-        try:
-            target = str(_agent_fs_path(path, profile_home=home)) if _agent_fs_path is not None else path
-        except Exception:  # saved without a copy rather than not at all
-            return None, "unreadable"
-        if boundary is not None:
-            # A path that can't be resolved can't be shown to be inside the
-            # folder: it says so, rather than that it can't be read.
-            try:
-                real = os.path.realpath(target)
-            except (OSError, ValueError):
-                return None, "outside"
-            if real != boundary and not real.startswith(boundary.rstrip(os.sep) + os.sep):
-                return None, "outside"
-        return target, None
-
-    return source
-
-
 def _secret_path(path: str) -> bool:
     """A file the Folder won't show (``.env``, keys, credentials): saved
     without a copy, so its contents never sit under another name."""
@@ -473,109 +134,16 @@ def _secret_path(path: str) -> bool:
         return True
 
 
-async def _artifact_pins_route(profile: Optional[str], run: Callable[[], Dict[str, Any]],
-                               copies: bool = False, views: bool = False) -> Dict[str, Any]:
-    job = core._limited(_artifact_pins_limiter, profile, run)
-    executor = None
-    # A save (or a view) holds its slot until it ends, as /artifacts holds its
-    # reader: freed by the job once it started, else by this request.
-    state = {"started": False, "abandoned": False}
-    state_lock = threading.Lock()
-    bounded = copies or views
-    slots = _artifact_pins_slots if copies else _artifact_pins_view_slots
-    if bounded:
-        if not slots.acquire(blocking=False):
-            raise HTTPException(status_code=503, detail=("Hermes is still saving artifacts; try again shortly" if copies
-                                                         else "Hermes is still reading saved artifacts; try again shortly"),
-                                headers={"Cache-Control": "no-store"})
-        executor = _artifact_pins_executor if copies else _artifact_pins_view_executor
-        limited = job
-
-        def job() -> Dict[str, Any]:
-            with state_lock:
-                if state["abandoned"]:
-                    # Nobody awaits this answer any more: say so without
-                    # raising, so no unretrieved exception is logged.
-                    return {"cancelled": True}
-                state["started"] = True
-            try:
-                return limited()
-            finally:
-                slots.release()
-
-    try:
-        return {"ok": True, **(await core._run_scoped(profile, job, executor))}
-    except BaseException as exc:
-        if bounded:
-            with state_lock:
-                if not state["started"]:
-                    state["abandoned"] = True
-                    slots.release()
-        if isinstance(exc, core.TokenError):
-            raise HTTPException(status_code=exc.status, detail=str(exc), headers={"Cache-Control": "no-store"})
-        if isinstance(exc, HTTPException):
-            exc.headers = {**(exc.headers or {}), "Cache-Control": "no-store"}
-            raise
-        if isinstance(exc, Exception):
-            raise core._unexpected("pins", exc, feature="Saved artifacts")
-        raise
-
-
-@router.get("/artifacts/pins")
-async def get_artifact_pins(response: Response, profile: Optional[str] = None) -> Dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    return await _artifact_pins_route(profile, lambda: artifact_pins("view", profile=profile), views=True)
-
-
-@router.post("/artifacts/pins")
-async def post_artifact_pin(request: Request, response: Response, profile: Optional[str] = None) -> Dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    body = await core._read_json_body(request, ARTIFACT_PINS_MAX_BODY_BYTES)
-    return await _artifact_pins_route(profile, lambda: artifact_pins("save", body, profile), copies=True)
-
-
-@router.delete("/artifacts/pins")
-async def delete_artifact_pin(response: Response, id: str, profile: Optional[str] = None) -> Dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    return await _artifact_pins_route(profile, lambda: artifact_pins("remove", id))
-
-
 # POST /artifacts/removed: Remove from Artifacts. {"remove": [ids]} takes
 # artifacts out of the profile's lists (GET /artifacts leaves them out, or
 # marks them with removed=show) and {"restore": [ids]} puts them back; an id is
 # a row's path, else its url. No file, saved copy or chat is touched.
 
-ARTIFACTS_REMOVED_MAX_BODY_BYTES = 1024 * 1024
-# An Undo names each id twice (restore, and was beside its time), and an app may
-# escape every slash: whatever a removal could send, its Undo can.
-ARTIFACTS_RESTORED_MAX_BODY_BYTES = 4 * ARTIFACTS_REMOVED_MAX_BODY_BYTES + 64 * 1024
-
-
-def artifacts_removed(body: Any) -> Dict[str, Any]:
-    """Runs inside the profile scope: what's removed is the profile's."""
-    module = _artifact_pins()
-    try:
-        return module.RemovedStore(core._calls_home()).change(body)
-    except module.PinError as exc:
-        raise core.TokenError(409 if exc.code == "too_many" else 400, str(exc))
-
-
-@router.post("/artifacts/removed")
-async def post_artifacts_removed(request: Request, response: Response,
-                                 profile: Optional[str] = None) -> Dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    body = await core._read_json_body(request, ARTIFACTS_RESTORED_MAX_BODY_BYTES)
-    if isinstance(body, dict) and "remove" in body:
-        size = len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "surrogatepass"))
-        if size > ARTIFACTS_REMOVED_MAX_BODY_BYTES:
-            raise HTTPException(status_code=413, detail="Request body is too large", headers={"Cache-Control": "no-store"})
-    return await _artifact_pins_route(profile, lambda: artifacts_removed(body))
-
 
 # GET /workspace/resolve: where a file a chat's reply names by its name or a
 # relative path is (hermes-conduit#1809), from the chat's folder, its git
 # repository's top, the terminal's folder for a chat with none, and its own
-# tool calls (artifacts_index.resolve_name). Conduit asks when such a link is
+# tool calls (chat_files.resolve_name). Conduit asks when such a link is
 # tapped, with each id the chat goes by, and opens the Folder at the answer.
 
 def resolve_file(name: str, session_ids: Optional[List[str]], profile: Optional[str]) -> Dict[str, Any]:
@@ -583,8 +151,8 @@ def resolve_file(name: str, session_ids: Optional[List[str]], profile: Optional[
     from hermes_constants import get_hermes_home
 
     ids = [sid.strip() for sid in session_ids or []
-           if sid and sid.strip() and len(sid) <= ARTIFACTS_MAX_ID_LENGTH][:ARTIFACTS_MAX_SESSIONS]
-    index = _artifacts_index()
+           if sid and sid.strip() and len(sid) <= CHAT_FILES_MAX_ID_LENGTH][:CHAT_FILES_MAX_SESSIONS]
+    index = _chat_files()
     try:
         conn = index.open_db(get_hermes_home())
     except FileNotFoundError:
@@ -713,7 +281,7 @@ async def get_workspace_resolve(response: Response, path: str, session_id: Optio
                                 profile: Optional[str] = None) -> Dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
     no_store = {"Cache-Control": "no-store"}
-    # The slot is freed exactly once, as for /artifacts.
+    # The slot is freed exactly once, however the request ends.
     state = {"started": False, "abandoned": False}
     state_lock = threading.Lock()
 
@@ -725,21 +293,21 @@ async def get_workspace_resolve(response: Response, path: str, session_id: Optio
         try:
             return resolve_file(path, session_id, profile)
         finally:
-            _artifacts_slots.release()
+            _chat_files_slots.release()
 
     try:
         await core._scoped_acquire(_resolve_limiter, profile)
-        if not _artifacts_slots.acquire(blocking=False):
+        if not _chat_files_slots.acquire(blocking=False):
             raise HTTPException(status_code=503, detail="Hermes is still reading chats; try again shortly",
                                 headers=no_store)
         try:
-            result = await asyncio.wait_for(core._run_scoped(profile, job, _artifacts_executor),
-                                            timeout=ARTIFACTS_TIMEOUT_S)
+            result = await asyncio.wait_for(core._run_scoped(profile, job, _chat_files_executor),
+                                            timeout=CHAT_FILES_TIMEOUT_S)
         except BaseException:
             with state_lock:
                 if not state["started"]:
                     state["abandoned"] = True
-                    _artifacts_slots.release()
+                    _chat_files_slots.release()
             raise
     except HTTPException:
         raise
@@ -1003,31 +571,3 @@ async def post_workspace(action: str, request: Request, response: Response,
 # hosted install's folder and the files Conduit doesn't touch hold here too. A
 # link goes itself, never what it points to; a folder never does. The copy
 # Saved keeps stays: Remove from Saved clears that.
-
-ARTIFACT_FILES_MAX_BODY_BYTES = 1024 * 1024
-
-
-async def _artifact_files(request: Request, response: Response, profile: Optional[str], *, delete: bool) -> Dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    await core._scoped_acquire(_workspace_limiter, profile)
-    body = await core._read_json_body(request, ARTIFACT_FILES_MAX_BODY_BYTES)
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Request body must be an object",
-                            headers={"Cache-Control": "no-store"})
-    if delete:
-        return await _workspace_call(profile, lambda ws: ws.delete_artifacts(body.get("files")),
-                                     name="delete artifacts", limited=True, changes=True)
-    return await _workspace_call(profile, lambda ws: ws.check_artifacts(body.get("ids")),
-                                 name="check artifacts", limited=True)
-
-
-@router.post("/artifacts/files/check")
-async def post_artifact_files_check(request: Request, response: Response,
-                                    profile: Optional[str] = None) -> Dict[str, Any]:
-    return await _artifact_files(request, response, profile, delete=False)
-
-
-@router.post("/artifacts/files/delete")
-async def post_artifact_files_delete(request: Request, response: Response,
-                                     profile: Optional[str] = None) -> Dict[str, Any]:
-    return await _artifact_files(request, response, profile, delete=True)

@@ -65,7 +65,7 @@ def test_a_background_agents_report_shows_its_text(carried):
 @pytest.mark.parametrize("how", ["summary first", "summary last"])
 def test_a_summary_folded_into_the_row_is_left_out(carried, names, how):
     """Hermes' own compaction can fold its summary into the first row it keeps (_merge_summary_into_tail_row)."""
-    index = carried.artifacts_index; words = "\n\n".join(ROWS[name][0] for name in names); summary = "[CONTEXT COMPACTION — REFERENCE ONLY] They talked."
+    index = carried.chat_files; words = "\n\n".join(ROWS[name][0] for name in names); summary = "[CONTEXT COMPACTION — REFERENCE ONLY] They talked."
     row = (summary + "\n\n" + index.SUMMARY_END_MARKER + "\n\n" + words if how == "summary first" else
            index.MERGED_PRIOR_HEADER + "\n" + words + "\n\n" + index.MERGED_SUMMARY_DELIMITER + "\n\n" + summary + "\n\n" + index.SUMMARY_END_MARKER)
     assert drawn(carried, *names, content=row)["display_metadata"][DRAWN] == MINE

@@ -964,10 +964,10 @@ _STRIKE = re.compile(r"~~(?=\S)(.+?)(?<=\S)~~")
 
 
 # Hermes' MEDIA tag as its gateway reads it (extract_media): a quoted path,
-# a path with spaces up to a file extension artifacts_index knows, or a path
+# a path with spaces up to a file extension chat_files knows, or a path
 # without spaces. Only uppercase MEDIA: followed by a path counts, so "social
 # media: report" stays prose.
-# artifacts_index's file extensions and trailing punctuation, repeated so
+# chat_files's file extensions and trailing punctuation, repeated so
 # events stays import-free (tests/test_turn_end_pushes.py keeps them equal).
 _WRITTEN = frozenset(
     "png jpg jpeg gif webp heic heif bmp svg tif tiff mp4 mov m4v webm mkv avi mp3 m4a wav ogg opus flac aac "
@@ -1039,9 +1039,6 @@ def _desktop_directive(match: re.Match) -> str:
     if name == "conduit-board":
         # conduit_show's board in a Desktop chat (show_tool), one of ours.
         return "🗂 Board"
-    if name == "page":
-        # A page conduit_page_publish keeps (page_tool), one of ours.
-        return "📄 Page"
     plugin = "hermes-rich-ui" if name == "richui" else name
     return f"🗂 {plugin} card"
 

@@ -719,7 +719,7 @@ def _write_file(path: str, data: bytes) -> None:
 
 @contextmanager
 def _exclusive(handle: Any) -> Iterator[None]:
-    # The same locking as artifact_pins: flock where there is one, a
+    # The same locking as calls_store: flock where there is one, a
     # first-byte lock on Windows.
     if fcntl is not None:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
