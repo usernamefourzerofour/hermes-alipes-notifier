@@ -793,14 +793,6 @@ def _board_rule_turns(listener: "Listener", text: str) -> None:
     listener.run(script)
 
 
-listener):
-    sid = _turn(listener, "plan my week")
-    status, body = listener.plugin_call("predict", {"session_id": sid, "kind": "replies", "count": 2, "wait_s": 30},
-                                        timeout=60)
-    assert status == 200, body
-    assert body.get("parsed") is True and [r.get("text") for r in body.get("replies")] == ["sounds good"], body
-
-
 def test_watch_jobs_session_api_runs_its_chats_on_the_authority(listener):
     status, out = listener.plugin_call("session-api-turn", plugin=DRIVER, timeout=180)
     assert status == 200, out
@@ -923,7 +915,6 @@ def test_pulse_sends_its_turn_into_its_chat_on_the_authority(listener):
                if "PULSE check in" in json.dumps(r["messages"])), [r["model"] for r in _FakeModel.seen[-3:]]
 
 
-
 def test_bot_chat_create_and_redirect_in_conduits_shapes(listener):
     async def script(sock: ConduitSocket) -> None:
         # HermesClient.createBotChatSession on the authority: born hidden, following the profile.
@@ -967,7 +958,6 @@ def test_a_staged_picture_reaches_the_turn_its_prompt_names(listener):
     # like this one) the vision step that describes it for the turn.
     seen = json.dumps(_FakeModel.seen[before:])
     assert _PIXEL[:40] in seen, "the staged picture never reached a model"
-
 
 
 def test_conduits_host_verbs_answer_on_the_listener(listener):

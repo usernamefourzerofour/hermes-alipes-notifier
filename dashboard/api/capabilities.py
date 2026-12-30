@@ -82,15 +82,6 @@ ROUTE_CAPABILITIES = (
     "turn-surface-linux",
     # POST /turn-surface takes `android`: Conduit for Android, the community's app.
     "turn-surface-android",
-    # POST /turn-surface takes `browser`: the page Conduit for desktop's shared
-    # browser shows beside the chat, for that message's turn.
-    "turn-surface-browser",
-    # The report's `browser` takes `marks`: what the user marked on that page
-    # for the bot, by number (Conduit for desktop's Mark).
-    "turn-surface-browser-marks",
-    # POST /browser/closed: what a bot's close of a tab did in Conduit for
-    # desktop's shared browser, which the bot's result waits a moment for.
-    "browser-closed",
     # POST /sessions/history-page: Hermes' page of a chat's rows, the ones
     # Conduit holds sent as their fingerprints.
     "history-page",
@@ -548,19 +539,6 @@ ROUTE_CAPABILITIES = (
     # POST /calls/test: Settings' Try a test call rings the device calls ring
     # now, at once, and answers where it went or where it stopped.
     "call-test",
-    # GET /pc/next, POST /pc/result, /pc/stop, DELETE /pc/computer: Conduit
-    # on a computer runs a bot's conduit_user_computer actions there
-    # (Control from Hermes).
-    "pc-control",
-    # GET/POST /pc/ask, GET /pc/state: a computer's ask goes to the phone as
-    # a confirm prompt too (first answer counts), and the phone shows which
-    # chat is controlling which computer, with Stop (Control from Hermes).
-    "pc-asks",
-    # POST /pc/asks, DELETE /pc/ask, scope on /pc/ask: Run on this
-    # computer's ask (Hermes' device.authorize) kept for the phone by the
-    # computer, answered there with Allow Once, Allow in This Chat or Don't
-    # Allow; the first answer counts (notifier#1748).
-    "run-asks",
     # POST /workstreams/call-ended: a call kept with the Bot Chat ended in
     # any voice mode, so the updates its workstreams held go out.
     "work-call-ended",

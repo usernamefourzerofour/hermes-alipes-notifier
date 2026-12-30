@@ -2,8 +2,8 @@
 
 Some of what ``pre_llm_call`` adds to a turn is the same every turn: how
 progress-only replies work (notify_tool), what the phone shares here
-(conduit_first), the computers the bot may drive (pc_control_tool), when to
-draw a board (show_tool), how to use the shared browser (turn_surface) and the
+(conduit_first), when to
+draw a board (show_tool) and the
 workstream coordination rules (work_coord). Hermes keeps each turn's injected
 context: it stamps the exact bytes it sent on the user row as ``api_content``
 and replays them on every later request, so the provider's prompt cache stays
@@ -14,8 +14,8 @@ the rest of the session.
 So a standing note is left out while the newest earlier user row Hermes
 replays that carries a note of its kind carries it word for word. The history Hermes hands the hook is the
 proof: a compaction that summarised the turn away, a session that started
-over, or a note whose text changed (another phone share, another computer
-online, another drawing rule) finds no copy, and the note is told again. A
+over, or a note whose text changed (another phone share,
+another drawing rule) finds no copy, and the note is told again. A
 Hermes that doesn't replay injected context stamps no ``api_content``, so it
 gets every note every turn, as before.
 
@@ -83,7 +83,7 @@ class _Told:
     """Whether a text is already in the replayed context, word for word, in
     the newest row that holds its *slot* (the words every version of it opens
     with; by default its first SLOT_CHARS characters): called, anywhere in
-    that row (a part of a note, such as the browser how-to); ``whole``, as a
+    that row (a part of a note); ``whole``, as a
     block of its own (a note the hook adds whole)."""
 
     def __init__(self, texts: Iterable[str]):

@@ -580,7 +580,6 @@ def test_a_session_id_with_control_characters_is_dropped_and_a_nested_file_reads
     assert _exchange(store) == {"prompts": []}
 
 
-
 def test_a_hand_edited_store_is_cleaned_before_the_phone_sees_it(store):
     _exchange(store)
     _confirm(store)
@@ -658,11 +657,10 @@ def test_a_finished_or_unknown_prompt_takes_no_answer_from_its_notification(stor
 
 
 def test_a_prompt_with_more_than_yes_and_no_is_answered_on_its_panel(store):
-    store.exchange({"installation_id": PHONE, "features": ["maps-navigate", "room-asks", "pc-asks"]})
+    store.exchange({"installation_id": PHONE, "features": ["maps-navigate", "room-asks"]})
     go = _confirm(store, maps={"to": "Pike Place", "mode": "walking"})
     room, _ = store.ask_room("Share my address?", "1 Main St", room_id="room-1", room_name="Trip", session_id="s1")
-    computer = store.ask_pc("Control Asuka?", "This chat", pc={"computer": "pc-1", "request": "r-1"})
-    for prompt in (go, room, computer):
+    for prompt in (go, room):
         assert store.pushed(prompt["id"]) is None
         assert _answer(store, prompt["id"]) == "not_waiting"
         assert store.get(prompt["id"])["status"] == "waiting"

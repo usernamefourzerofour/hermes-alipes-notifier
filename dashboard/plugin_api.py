@@ -126,8 +126,6 @@ they run:
     media_models          Image and video generation models: the active
                           backend's models, and a pick saved where the
                           backend reads it
-    pc_control            Control from Hermes: Conduit on the user's computer
-                          runs a bot's conduit_user_computer actions
     plugin_catalog        The plugin catalog, built once through Hermes' own
                           functions and kept, with only the fields the apps read
     directory             The bot directory: each bot's Holds list and the

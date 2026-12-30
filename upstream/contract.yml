@@ -126,14 +126,6 @@ watch_paths:
   # agent/compaction/ in the 2026-12-26 canaries, commit_compaction (carried_rows.py) with them.
   - agent/conversation_compression.py
   - agent/compaction/conversation_compression*.py
-  # Conduit for desktop's shared browser answers Hermes' in-app browser tools (desktop_preview,
-  # drive_preview, annotate_preview) on the chat's socket: upstream/test_shared_browser.py.
-  - tools/preview_tool.py
-  - tools/open_preview_tool.py
-  - tools/drive_preview_tool.py
-  - tools/annotate_preview_tool.py
-  - gateway/local_desktop_ui.py
-  - gateway/session_server_requests.py
   # event_routes.py: post_gateway_admission's fire site and its kwargs (upstream/test_event_routes.py).
   - gateway/run_inbound_consumer.py
   # event_routes.on_dispatch: pre_gateway_dispatch's webhook fire site, just before admission (stage 2).
@@ -329,29 +321,6 @@ notes:
     report reached (feature map: "Notifications"). Until the ledger settles the push waits up to 30 s,
     then stays on the run; a change to that module, its states or the row's fields leaves the push on
     the run, never without the push.
-  shared browser: >-
-    Nothing in the plugin: Conduit for desktop answers Hermes' own in-app browser tools. A chat Conduit
-    creates (session.create source gui) is offered desktop_preview, drive_preview and annotate_preview
-    (deferred behind Tool Search). desktop_preview open/close reach Conduit as the events preview.open
-    {url, label} and preview.close {url}; a read, a click and a highlight reach it as the requests
-    preview.read {session_id, start, count} and preview.act {session_id, action, ref, selector, text, key,
-    submit, ...} with an "srq-" id, and what Conduit answers ({value: JSON text}) is the tool's result. A
-    change to the tools' parameters, the wire verbs (annotate add is "pin") or the request shapes breaks
-    the desktop's shared browser (feature map: "Shared browser"); upstream/test_shared_browser.py checks
-    each against a real gateway.
-  a look at the shared browser's page: >-
-    browser_look.py adds "look" to tools.drive_preview_tool.ACTIONS (a tuple the tool checks each call) and,
-    in place, to the schema tools.registry.registry.get_schema("drive_preview") serves (parameters.properties
-    .action.enum, description, text.description). Hermes sends it to Conduit as preview.act {action: "look",
-    text}, and a tool_execution middleware hands Conduit's picture (a data URL under "screenshot") to the
-    vision_analyze tool through handle_function_call (tool_dispatch.py), after
-    tools.vision_tools.check_vision_requirements: a _multimodal result for a main model that sees images, the
-    auxiliary vision model's words otherwise. A drive_preview laid out differently is left alone (no look); a
-    rename of vision_analyze or check_vision_requirements makes every look tell the bot it couldn't be seen.
-    upstream/test_shared_browser.py checks the look end to end. The same install adds "upload" the same way
-    (preview.act {action: "upload", ref or selector, text: the host paths, one per line}): it rides on text
-    because Hermes' handler passes only the fields it names, and Conduit for desktop fetches the files from
-    /api/fs/download with the chat's session_id.
   card pictures: >-
     card_pictures.py finds a picture a reply's card asks for by what it shows: web_search through
     tool_dispatch, then each page and picture through tools.url_safety's create_ssrf_safe_client and
@@ -1419,8 +1388,7 @@ imports:
   sqlite_support:
     optional: ["apply_wal_with_fallback"]
   tools:
-    required: ["vision_tools"]
-    optional: ["cronjob_consent", "drive_preview_tool", "mcp_tool", "subagent_worktree", "toolsets", "voice_live"]
+    optional: ["cronjob_consent", "mcp_tool", "subagent_worktree", "toolsets", "voice_live"]
   tools.approval:
     required: ["list_gateway_approvals", "resolve_gateway_approval"]
     optional: ["_get_approval_timeout"]
@@ -1454,8 +1422,6 @@ imports:
     optional: ["_resolve_server_key"]
   tools.memory_tool:
     required: ["MemoryStore", "get_builtin_memory_config", "get_builtin_memory_store_flags", "get_memory_dir"]
-  tools.registry:
-    optional: ["registry"]
   tools.skill_manager_tool:
     optional: ["_find_skill"]
   tools.tool_backend_helpers:
@@ -1592,7 +1558,6 @@ module_paths:
   - tools/mcp_tool_schema
   - tools/mcp_tool_scope
   - tools/memory_tool
-  - tools/registry
   - tools/skill_manager_tool
   - tools/tool_backend_helpers
   - tools/toolsets
@@ -1631,7 +1596,6 @@ routes:
   - POST /boards/ui
   - GET /bots/read
   - POST /bots/read
-  - POST /browser/closed
   - GET /calls
   - PUT /calls
   - POST /calls/outcomes
@@ -1764,15 +1728,6 @@ routes:
   - POST /pair
   - POST /pair/main
   - POST /pair/remove
-  - DELETE /pc/ask
-  - GET /pc/ask
-  - POST /pc/ask
-  - POST /pc/asks
-  - DELETE /pc/computer
-  - GET /pc/next
-  - POST /pc/result
-  - GET /pc/state
-  - POST /pc/stop
   - GET /personality
   - POST /phone/exchange
   - POST /phone/ingest

@@ -58,8 +58,6 @@ OUTCOMES = ("confirmed", "declined", "edit")
 # "auto": Conduit opened Apple Maps for a navigate prompt itself, because the
 # user was in that chat with Conduit open.
 VIAS = ("tap", "voice", "auto")
-# How a computer's ask answered in its own dialog reads: not a phone's tap.
-PC_VIA = "computer"
 # What a navigate prompt (conduit_maps navigate) carries: where to and how.
 # Conduit opens Apple Maps with these when the user says go.
 MAPS_MODES = ("driving", "walking", "transit", "cycling")
@@ -102,21 +100,6 @@ MAX_ROOM_NAME_CHARS = 80
 # asks, under their caps; link_asks keeps each Link's budget.
 LINK_ASK_FEATURE = "link-asks"
 MAX_LINK_ID_CHARS = 48
-# A computer's ask (pc_control_tool, Control from Hermes): a chat's first
-# action on the user's computer asks whether that chat may drive it, on the
-# computer and on every Conduit that exchanges here, and the first answer
-# counts (settle_pc). Only a Conduit that says it shows them gets one (Allow,
-# Don't Allow, no Edit); on the computer it's about, Conduit leaves it to its
-# own dialog.
-PC_ASK_FEATURE = "pc-asks"
-PC_ASK_TTL_MINUTES = 3
-# Run on this computer's ask (``pc.kind`` "run", hermes-conduit-notifier#1748): Conduit for desktop asks before a
-# bot's first ``device="user"`` action in a chat and keeps a copy here (``POST /pc/asks``), so the phone answers it
-# as the computer would: Allow Once (``scope`` "once"), Allow in This Chat or Don't Allow. Its own feature, so a
-# Conduit that would offer only Allow never gets one. It waits as long as the computer's dialog does.
-RUN_ASK_FEATURE = "run-asks"
-RUN_ASK_TTL_MINUTES = 9
-MAX_PC_ID_CHARS = 64
 
 MAX_TITLE_CHARS = 80
 MAX_PREVIEW_CHARS = 2000
@@ -248,8 +231,7 @@ class PresentStore:
                      and (not prompt.get("maps") or NAVIGATE_FEATURE in device["features"])
                      and (not prompt.get("room") or ROOM_ASK_FEATURE in device["features"])
                      and (not prompt.get("room", {}).get("work") or ROOM_WORK_FEATURE in device["features"])
-                     and (not prompt.get("link") or LINK_ASK_FEATURE in device["features"])
-                     and (not prompt.get("pc") or _pc_feature(prompt) in device["features"])]
+                     and (not prompt.get("link") or LINK_ASK_FEATURE in device["features"])]
             # Each the newest within its own cap: a room's or a Link's asks never push the owner's own prompts off
             # the phone.
             kept = {prompt["id"] for prompt in [prompt for prompt in shown if not _elsewhere(prompt)][-MAX_WAITING:]
@@ -315,8 +297,7 @@ class PresentStore:
 
     def _keep(self, title: Any, preview: Any, action_label: Any = None, *, spoken_yes: Any = None,
               session_id: Any = None, ttl_minutes: Any = None, maps: Any = None,
-              room: dict[str, str] | None = None, link: dict[str, Any] | None = None,
-              pc: dict[str, str] | None = None) -> tuple[dict[str, Any], bool]:
+              room: dict[str, str] | None = None, link: dict[str, Any] | None = None) -> tuple[dict[str, Any], bool]:
         """A prompt kept for the phone, and whether it's new: a room's ask
         whose question is still waiting in that room is returned instead.
         Everything is checked and kept under one lock."""
@@ -382,23 +363,13 @@ class PresentStore:
             elif not state["devices"]:
                 raise PresentError("no_device", "No Conduit that shows confirm prompts has connected to this "
                                                 "Hermes profile yet.")
-            elif pc is not None:
-                feature = RUN_ASK_FEATURE if pc.get("kind") == "run" else PC_ASK_FEATURE
-                if not any(feature in device.get("features", []) and now - device["seen_at"]
-                           < CARD_DEVICE_RECENT_S for device in state["devices"].values()):
-                    raise PresentError("no_device", "No Conduit that shows a computer's asks has connected to this "
-                                                    "Hermes profile recently.")
-                # Its own cap, with a room's asks: a chat asks once and waits for the answer.
-                if sum(prompt["status"] == "waiting" and _elsewhere(prompt) for prompt in state["prompts"]) \
-                        >= MAX_ROOM_ASKS_SHOWN:
-                    raise PresentError("too_many", f"{MAX_ROOM_ASKS_SHOWN} asks are still waiting.")
             else:
                 recent = [at for at in state["asked"] if now - at < HOUR_S]
                 if len(recent) >= PER_HOUR:
                     raise PresentError("rate_limited", "Too many confirm prompts this hour. Ask the user in chat "
                                                        "instead.")
             # A room's asks have their own caps, so they never crowd out the owner's own prompts.
-            if room is None and link is None and pc is None and sum(prompt["status"] == "waiting" and not _elsewhere(prompt)
+            if room is None and link is None and sum(prompt["status"] == "waiting" and not _elsewhere(prompt)
                                                      for prompt in state["prompts"]) >= MAX_WAITING:
                 raise PresentError("too_many", "Too many prompts are still waiting. Cancel ones you no longer need.")
             created = int(now)
@@ -414,13 +385,11 @@ class PresentStore:
                 prompt["room"] = room
             if link is not None:
                 prompt["link"] = link
-            if pc is not None:
-                prompt["pc"] = pc
             state["prompts"].append(prompt)
             _trim_prompts(state)
             if room is not None:
                 state["room_asked"][room["id"]] = (recent + [now])[-ROOM_ASKS_PER_HOUR:]
-            elif link is None and pc is None:
+            elif link is None:
                 state["asked"] = (recent + [now])[-PER_HOUR:]
             return _shown(prompt), True
 
@@ -495,72 +464,6 @@ class PresentStore:
             if outcome == "edit" and edit_text:
                 prompt["edit_text"] = _text(edit_text, MAX_EDIT_TEXT_CHARS)
             return True
-
-    def ask_pc(self, title: Any, preview: Any, *, pc: Any) -> dict[str, Any]:
-        """Keeps a computer's ask (pc_control_tool) for a Conduit that shows them: whether the chat may control the
-        computer as its title, which chat and what it can do as its preview. Raises PresentError when it won't (no
-        such Conduit connected recently)."""
-        kept = _pc(pc)
-        if kept is None:
-            raise PresentError("invalid", "A computer's ask needs the computer and the request.")
-        return self._keep(title, preview, "Allow", spoken_yes=["allow it"], ttl_minutes=PC_ASK_TTL_MINUTES,
-                          pc=kept)[0]
-
-    def ask_run(self, title: Any, preview: Any, *, pc: Any, session_id: Any) -> dict[str, Any]:
-        """Keeps Run on this computer's ask (``POST /pc/asks``) for a Conduit that shows them: whether the bot may
-        work on the computer as its title, what it asks to run as its preview. Raises PresentError when it won't."""
-        kept = _pc({**pc, "kind": "run"} if isinstance(pc, dict) else pc)
-        if kept is None:
-            raise PresentError("invalid", "A computer's ask needs the computer and the request.")
-        return self._keep(title, preview, "Allow", spoken_yes=["allow it"], session_id=session_id,
-                          ttl_minutes=RUN_ASK_TTL_MINUTES, pc=kept)[0]
-
-    def pc_ask(self, prompt_id: Any, computer: str = "") -> dict[str, Any] | None:
-        """A computer's ask as it stands, with its computer and request (``pc``). With ``computer``, only that
-        computer's (``_find_pc``). Only reads, and one that can't be read raises rather than reading as no ask
-        (as room_ask), so the computer's dialog keeps following it."""
-        prompt = _find_pc(self._load(for_write=True), prompt_id, computer)
-        if prompt is None:
-            return None
-        return {**_shown(prompt), "pc": prompt["pc"], **({"scope": prompt["scope"]} if prompt.get("scope") else {})}
-
-    def settle_pc(self, prompt_id: Any, allowed: bool, computer: str = "", once: bool = False) -> str:
-        """The computer answered its own ask (its dialog): the first answer counts. The status after:
-        ``confirmed`` or ``declined`` (whoever answered first), ``expired`` or ``cancelled``, or ``gone``. With
-        ``computer``, only that computer's ask (``_find_pc``). ``once``: Run on this computer's Allow Once."""
-        with self._locked() as state:
-            prompt = _find_pc(state, prompt_id, computer)
-            if prompt is None:
-                return "gone"
-            if prompt["status"] == "waiting":
-                # Answered on the computer, not tapped on a phone (hermes-conduit#3424).
-                prompt.update(status="confirmed" if allowed else "declined", via=PC_VIA,
-                              finished_at=int(self.clock()), reported=True)
-                if allowed and once and prompt["pc"].get("kind") == "run":
-                    prompt["scope"] = "once"
-            return _pc_status(prompt)
-
-    def run_ask_for(self, call: Any, session_id: Any = None) -> bool:
-        """Whether Conduit for desktop kept a copy of its ask for this tool call (device_asks): the phone got an
-        ask it can answer, so the plain notice stays quiet."""
-        if not isinstance(call, str) or not call:
-            return False
-        # Only a copy still waiting: an old one for a reused id never quiets a new ask's notice.
-        return any(prompt.get("pc", {}).get("call") == call and prompt["status"] == "waiting"
-                   and (not session_id or prompt.get("session_id") == session_id)
-                   for prompt in self._load()["prompts"])
-
-    def withdraw_pc(self, prompt_id: Any, computer: str = "") -> str:
-        """The chat's action was answered or given up on: its ask leaves every Conduit. With ``computer``, only
-        that computer's ask (``_find_pc``). The status after."""
-        with self._locked() as state:
-            prompt = _find_pc(state, prompt_id, computer)
-            if prompt is None:
-                return "gone"
-            if prompt["status"] == "waiting":
-                prompt.update(status="cancelled", finished_at=int(self.clock()))
-            prompt["reported"] = True
-            return _pc_status(prompt)
 
     def room_answers(self, room_id: Any, work: bool = False) -> list[dict[str, Any]]:
         """The answered (or expired) asks of a room its agent hasn't heard
@@ -830,19 +733,6 @@ def _find(state: dict[str, Any], prompt_id: Any) -> dict[str, Any] | None:
     return next((prompt for prompt in state["prompts"] if prompt["id"] == prompt_id), None)
 
 
-def _find_pc(state: dict[str, Any], ask: Any, computer: str = "") -> dict[str, Any] | None:
-    """A computer's ask by its id; with ``computer``, only that computer's. Run on this computer's ask is also
-    known to its computer by the request it sent: one that never heard the id (the reply was lost) still follows,
-    answers and takes back the phone's copy (hermes-conduit-desktop#2522)."""
-    asks = [prompt for prompt in state["prompts"]
-            if prompt.get("pc") and (not computer or prompt["pc"]["computer"] == computer)]
-    found = next((prompt for prompt in asks if prompt["id"] == ask), None)
-    if found is None and computer:
-        found = next((prompt for prompt in reversed(asks)
-                      if prompt["pc"].get("kind") == "run" and prompt["pc"]["request"] == ask), None)
-    return found
-
-
 def _public(prompt: dict[str, Any]) -> dict[str, Any]:
     """A waiting prompt as the phone shows it."""
     public = {key: prompt[key] for key in _PUBLIC}
@@ -852,8 +742,6 @@ def _public(prompt: dict[str, Any]) -> dict[str, Any]:
         public["room"] = prompt["room"]
     if prompt.get("link"):
         public["link"] = prompt["link"]
-    if prompt.get("pc"):
-        public["pc"] = {key: prompt["pc"][key] for key in ("computer", "name", "bot", "kind") if key in prompt["pc"]}
     return public
 
 
@@ -894,41 +782,8 @@ def _link(value: Any) -> dict[str, Any] | None:
 
 
 def _elsewhere(prompt: dict[str, Any]) -> bool:
-    """Whether a prompt is a room's, a Link's or a computer's ask, which never reaches a private chat."""
-    return bool(prompt.get("room") or prompt.get("link") or prompt.get("pc"))
-
-
-def _pc(value: Any) -> dict[str, str] | None:
-    """A computer's ask's computer (its id and name), the bot asking and the request it holds up."""
-    if not isinstance(value, dict):
-        return None
-    ids = []
-    for key in ("computer", "request"):
-        item = value.get(key)
-        if not isinstance(item, str) or not item.strip() or len(item) > MAX_PC_ID_CHARS \
-                or _SESSION_KEY_CONTROL.search(item):
-            return None
-        ids.append(item.strip())
-    pc = {"computer": ids[0], "request": ids[1], "name": _line(value.get("name"), MAX_ROOM_NAME_CHARS) or "Computer",
-          "bot": _line(value.get("bot"), MAX_ROOM_NAME_CHARS)}
-    if value.get("kind") == "run":
-        # Run on this computer's ask, and the tool call it holds up (device_asks reads it, so the plain notice
-        # doesn't push beside it).
-        pc["kind"] = "run"
-        call = value.get("call")
-        if isinstance(call, str) and call.strip() and len(call) <= MAX_PC_ID_CHARS * 2 \
-                and not _SESSION_KEY_CONTROL.search(call):
-            pc["call"] = call.strip()
-    return pc
-
-
-def _pc_feature(prompt: dict[str, Any]) -> str:
-    """What a Conduit says it shows for this computer's ask: Run on this computer's or Control from Hermes'."""
-    return RUN_ASK_FEATURE if prompt["pc"].get("kind") == "run" else PC_ASK_FEATURE
-
-
-def _pc_status(prompt: dict[str, Any]) -> str:
-    return prompt["status"] if prompt["status"] in ("waiting", "confirmed", "declined", "expired") else "cancelled"
+    """Whether a prompt is a room's or a Link's ask, which never reaches a private chat."""
+    return bool(prompt.get("room") or prompt.get("link"))
 
 
 def _maps(value: Any) -> dict[str, str] | None:
@@ -982,21 +837,11 @@ def _take_result(state: dict[str, Any], installation: str, features: list[str], 
         return
     if prompt.get("link") and LINK_ASK_FEATURE not in features:
         return
-    if prompt.get("pc") and _pc_feature(prompt) not in features:
-        return
     # Nothing to share on a question: only Say instead or Don't share.
     if prompt.get("link") and outcome == "confirmed" and not prompt["link"]["share"]:
         return
     # Conduit opens Maps by itself, and only as a yes to a Go prompt.
     if via == "auto" and (outcome != "confirmed" or not prompt.get("maps")):
-        return
-    if prompt.get("pc"):
-        # Only Allow lets the chat in; anything else is a no. Nobody reads it as an outcome.
-        prompt.update(status="confirmed" if outcome == "confirmed" else "declined", via=via, device=installation,
-                      finished_at=int(now), reported=True)
-        # Run on this computer's Allow Once lets in this one action; a plain Allow, the chat.
-        if outcome == "confirmed" and prompt["pc"].get("kind") == "run" and result.get("scope") == "once":
-            prompt["scope"] = "once"
         return
     prompt.update(status=outcome, via=via, device=installation, finished_at=int(now), reported=False)
     if outcome == "edit":
@@ -1030,8 +875,7 @@ def _trim_prompts(state: dict[str, Any]) -> None:
 def _trim_unheard(state: dict[str, Any]) -> None:
     """Keeps the newest MAX_ROOM_ANSWERS_KEPT answers a room's agent hasn't heard, and the newest
     MAX_ROOM_ANSWERS_KEPT_ALL across rooms."""
-    # A computer's ask is read by its tool, never heard.
-    unheard = sorted((prompt for prompt in state["prompts"] if _elsewhere(prompt) and not prompt.get("pc")
+    unheard = sorted((prompt for prompt in state["prompts"] if _elsewhere(prompt)
                       and prompt["status"] != "waiting" and not prompt["reported"]),
                      key=lambda prompt: prompt.get("finished_at", prompt["created_at"]), reverse=True)
     kept: dict[str, int] = {}
@@ -1086,14 +930,8 @@ def _prompt(raw: Any, now: float) -> dict[str, Any] | None:
             return None
         prompt["link"] = link
     if raw.get("pc") is not None:
-        pc = _pc(raw["pc"])
-        if pc is None:
-            return None
-        prompt["pc"] = pc
-        if pc.get("kind") == "run" and raw.get("scope") == "once" and status == "confirmed":
-            prompt["scope"] = "once"
-    # A computer's own ask may be answered on the computer itself.
-    if raw.get("via") in VIAS or (raw.get("via") == PC_VIA and "pc" in prompt):
+        return None  # a computer's ask an earlier version kept: never a plain prompt a private chat would hear
+    if raw.get("via") in VIAS:
         prompt["via"] = raw["via"]
     edit_text = _text(raw.get("edit_text"), MAX_EDIT_TEXT_CHARS)
     if edit_text:
@@ -1106,8 +944,7 @@ def _prompt(raw: Any, now: float) -> dict[str, Any] | None:
         prompt["finished_at"] = finished
     if status == "waiting" and now >= expires:
         # Nobody answered in time: the agent learns it as a no.
-        # A computer's ask is read by its tool, never heard as an outcome.
-        prompt.update(status="expired", finished_at=expires, reported="pc" in prompt)
+        prompt.update(status="expired", finished_at=expires, reported=False)
     if prompt["status"] != "waiting" and now - prompt.get("finished_at", expires) > FINISHED_TTL_S:
         return None
     return prompt

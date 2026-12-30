@@ -218,10 +218,7 @@ if "hermes_cli.web_server" in sys.modules:
 # the chat, so it needs the gateway in this process, like the Desktop views;
 # without it the answer says nothing was kept and the turn has no line.
 
-# A report with the shared browser's page carries its address, title and the user's selection
-# (turn_surface.py's caps: about 4,300 characters) and up to nine marks (about 1,600 each), each of
-# which a client may send as an escape: six bytes (\uXXXX), or twelve for a character past the
-# basic plane (an emoji), which is a pair of them.
+# Room for the few short fields; Conduit for desktop may send its shared browser's page too, which is ignored.
 TURN_SURFACE_MAX_BODY_BYTES = 256 * 1024
 _turn_surface_module: Any = None
 _turn_surface_lock = threading.Lock()
@@ -320,29 +317,6 @@ async def post_turn_surface_discard(request: Request, response: Response) -> Dic
     except Exception as exc:
         raise core._unexpected("turn-surface", exc, feature="Turn surface")
     return {"ok": True, "discarded": discarded}
-
-
-def record_browser_closed(body: Any) -> None:
-    """Keeps what Conduit for desktop says a bot's close of a tab did, for the bot's result, which waits
-    a moment for it (turn_surface.close_outcome). Raises ValueError for a body that isn't one."""
-    module = _turn_surface()
-    session_id, outcome = module.parse_closed(body)
-    module.record_closed(session_id, outcome)
-
-
-@router.post("/browser/closed")
-@core.follows_chats
-async def post_browser_closed(request: Request, response: Response) -> Dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    no_store = {"Cache-Control": "no-store"}
-    body = await core._read_json_body(request, TURN_SURFACE_MAX_BODY_BYTES)
-    try:
-        record_browser_closed(body)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc), headers=no_store)
-    except Exception as exc:
-        raise core._unexpected("browser-closed", exc, feature="Shared browser")
-    return {"ok": True}
 
 
 # --- Side questions (Conduit's step summaries) -------------------------------

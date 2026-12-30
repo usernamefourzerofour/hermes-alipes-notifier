@@ -73,7 +73,6 @@ def test_tool_names_become_coarse_categories():
     assert live.tool_category("message_agent") == "messages"
     assert live.tool_category("my_secret_project_tool") == "tool"
     assert live.tool_category(None) == "tool"
-    assert live.tool_category("conduit_user_computer") == "tool"
 
 
 @pytest.mark.parametrize("new, old, category", [("todo_list", "todo", "planning"),

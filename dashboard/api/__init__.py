@@ -78,7 +78,6 @@ MODULES = (
     "hermes_update",
     "config_unset",
     "media_models",
-    "pc_control",
     "plugin_catalog",
     "directory",
     "desktop_plugins",

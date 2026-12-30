@@ -17,13 +17,13 @@ from typing import Any, Callable, Iterator
 
 from hermes_constants import get_hermes_home
 
-from . import (pulse_asks, explicit_progress, bot_chat_adopt, bot_chat_desktop, browser_look, device_asks, call_tool, carried_display, carried_rows, call_watches, calls, chat_done_tool, chat_mute, chat_on_screen, clarify_loop, client, compacting_shown, compaction_skip, conduit_first, conduit_here, cron_bot_chat, cron_push_outcomes, cron_recovery_scope, cron_runs, goal_continuations,
+from . import (pulse_asks, explicit_progress, bot_chat_adopt, bot_chat_desktop, device_asks, call_tool, carried_display, carried_rows, call_watches, calls, chat_done_tool, chat_mute, chat_on_screen, clarify_loop, client, compacting_shown, compaction_skip, conduit_first, conduit_here, cron_bot_chat, cron_push_outcomes, cron_recovery_scope, cron_runs, goal_continuations,
                desktop_selected, dictation_vocabulary, event_routes, event_routes_tool, feed_manage_tool, feed_tool, forks, guest_admissions, guest_phone_tool, guest_reminders_tool, guest_rules, health_tool, helper_holds, helper_routes, hidden_silence, hook_gap, inbox_tool, leaked_calls, link_ask_tool, link_asks, live_activity, live_steps,
-               location_tool, maps_tool, memory_scan, notifications_clear, notify_tool, page_tool, pc_control_tool, phone_tool, present_tool, profile_copies, project_pins, pulse, pulse_tag,
+               location_tool, maps_tool, memory_scan, notifications_clear, notify_tool, page_tool, phone_tool, present_tool, profile_copies, project_pins, pulse, pulse_tag,
                quiet_turns, reply_sources, reply_speed, resume_trace, review_notices,
                room_asks, room_chats, room_cleanup, room_cutoff, room_free_busy, room_identity, room_invites,
                room_memory, room_planner, room_posts, room_pushes, room_rules, room_tool, standing_notes,
-               push_place, room_wakeups, screen_lock, session_titles, settings_tool, show_tool, thread_turns, tool_dispatch, turn_surface, voice_archive,
+               push_place, room_wakeups, session_titles, settings_tool, show_tool, thread_turns, tool_dispatch, turn_surface, voice_archive,
                voice_recall_coord, work_tool)
 from .session_titles import bot_name as _bot_name, title as _session_title, titled as _titled
 from .client import enqueue
@@ -84,12 +84,8 @@ def _tool_execution(**kwargs: Any) -> Any:
 
 
 def _existing_execution(**kwargs: Any) -> Any:
-    """The plugin's ``tool_execution`` middleware (the manifest declares one): a look at the shared
-    browser's page has its picture handed to Hermes' vision and an upload into it the app's note
-    (browser_look), and a clarify gets a card a backgrounded device can answer (clarify_loop)."""
-    tool, args = kwargs.get("tool_name"), kwargs.get("args")
-    if browser_look.is_look(tool, args) or browser_look.is_upload(tool, args):
-        return browser_look.middleware(**kwargs)
+    """The plugin's ``tool_execution`` middleware (the manifest declares one): a clarify
+    gets a card a backgrounded device can answer (clarify_loop)."""
     return clarify_loop.middleware(is_child_session=_is_child, **kwargs)
 
 
@@ -282,10 +278,6 @@ def register(ctx: Any) -> None:
     # Where the user is, as Conduit shares it, with place rules and its skill.
     location_tool.register(ctx, is_child=_is_child, profile=_current_profile,
                            skill_path=Path(__file__).resolve().parent / "skills" / location_tool.SKILL_NAME / "SKILL.md")
-    # The user's own computer, driven through Conduit for desktop (Control
-    # from Hermes): computer_use's actions, run there after the user allows
-    # the chat on that computer.
-    pc_control_tool.register(ctx, is_child=_is_child, profile=_current_profile)
     # Apple Maps lookups the user's iPhone answers (search, directions,
     # travel times), on top of location sharing.
     maps_tool.register(ctx, is_child=_is_child, profile=_current_profile)
@@ -355,10 +347,6 @@ def register(ctx: Any) -> None:
         clarify_loop.set_profile(_profile)
         global _clarify_loop_active
         _clarify_loop_active = True
-        # A look at the shared browser's page is offered only with the middleware that hands its picture
-        # over: without it, the picture's letters would reach the model as text (browser_look).
-        browser_look.install()
-        turn_surface.looks_installed = browser_look.installed
     from .cli import dispatch, register_cli
     ctx.register_cli_command(
         name="conduit-push",
@@ -439,8 +427,7 @@ def _pre_tool_call(**kwargs: Any) -> dict[str, str] | None:
         _quietly(live_steps.agent_step, _child_root(kwargs.get("session_id")),
                  "input" if kwargs.get("tool_name") == "clarify" else "tool",
                  live_activity.tool_category(kwargs.get("tool_name")))
-        # A delegated child drives the bot's screen as its parent does.
-        return _screen_block(kwargs)
+        return None
     # A Pulse turn may only look things up (pulse_tools). Fails closed:
     # Hermes blocks the call when this hook raises, so the check is outside
     # _quietly. A fork of the chat is held by it like any turn of the chat.
@@ -452,12 +439,6 @@ def _pre_tool_call(**kwargs: Any) -> dict[str, str] | None:
     # policy allows (work_tool). Fails closed once the bot has a registry.
     block = _work_tool_block(kwargs)
     if block is not None:
-        return block
-    # One of the bot's chats drives its screen at a time (screen_lock), taken
-    # only by a call its other rules let run. Fails open.
-    block = _screen_block(kwargs)
-    if block is not None:
-        _quietly(work_tool.give_back_steps)  # a call that didn't run takes no quick step
         return block
     if child:
         return None  # a fork: nothing on the Lock Screen, and no question of the chat's
@@ -882,10 +863,6 @@ room_memory.compaction_ancestors = lambda session_id, home=None: _compaction_anc
 
 
 _ledger_warned = False
-
-
-def _screen_block(kwargs: dict[str, Any]) -> dict[str, str] | None:
-    return work_tool.screen_block(_text(kwargs.get("session_id")), kwargs.get("tool_name"), kwargs.get("args"))
 
 
 def _work_tool_block(kwargs: dict[str, Any]) -> dict[str, str] | None:
@@ -1750,7 +1727,6 @@ def _unload() -> None:
     forks.uninstall()
     bot_chat_desktop.uninstall()
     device_asks.uninstall()
-    browser_look.uninstall()
     memory_scan.uninstall()
     deadline = time.monotonic() + 1.0
     live_activity.reporter.stop(timeout=max(0.0, deadline - time.monotonic()))
@@ -2876,8 +2852,6 @@ def _guest_child_turn(ids: list[str]) -> Any:
 
 def _subagent_start(**kwargs: Any) -> None:
     child = _text(kwargs.get("child_session_id"))
-    # A child's computer_use is its parent's turn on the screen.
-    _quietly(screen_lock.child_started, child, _text(kwargs.get("parent_session_id")))
     if child:
         if not _note_owner_child(child, kwargs.get("parent_session_id"), kwargs.get("parent_turn_id")):
             _note_guest_child(child, _text(kwargs.get("parent_session_id")), kwargs.get("parent_turn_id"))
@@ -2899,12 +2873,6 @@ def _subagent_start(**kwargs: Any) -> None:
 
 def _subagent_stop(**kwargs: Any) -> None:
     child = _text(kwargs.get("child_session_id"))
-    owner = screen_lock.owner_of(child) if child else ""
-    _quietly(screen_lock.child_stopped, child)
-    if owner and owner != child and not _turn_running(owner):
-        # A background child that outlived its parent's turn took the screen
-        # for it: nothing else would let it go.
-        _quietly(work_tool.screen_turn_ended, owner)
     if child:
         # Hermes reports the id the child ends under, which a compaction may
         # have moved from the one subagent_start reported.
@@ -3274,12 +3242,10 @@ def _pre_llm_call(**kwargs: Any) -> dict[str, str] | None:
         ("prerequisites", None if child or forks.inside() else (lambda: work_prereqs.context(work_tool._home(),session_id))),
         ("lost_jobs", None if child or forks.inside() else (lambda: work_tool.work_runtime.lost_note(work_tool._home(), session_id))),
         ("outcome", None if child else (lambda: calls.outcome_note(session_id))),
-        ("turn_surface", None if child else (lambda: _turn_surface_note(kwargs.get("platform"), kwargs.get("user_message"), session_id, told))),
+        ("turn_surface", None if child else (lambda: _turn_surface_note(kwargs.get("platform"), kwargs.get("user_message"), session_id))),
         ("voice", lambda: _voice_persona_note(kwargs.get("conversation_history"))),
         # Subagents can't use the shared data (each tool refuses them).
         ("conduit_first", None if child else (lambda: standing_notes.unless_told(conduit_first.note(), told))),
-        # The user's computers this profile may drive (pc_control_tool), while one is on.
-        ("computer", None if child else (lambda: standing_notes.unless_told(_computer_note(), told))),
         # What the user pinned to the chat's project: the whole board once, then a line per change (project_pins).
         ("project_pins", None if child else (lambda: _project_pins_note(session_id, kwargs.get("conversation_history")))),
         # A room's private chat is told which room it's about (room_chats).
@@ -3382,16 +3348,6 @@ def _project_pins_note(session_id: str, history: Any) -> str | None:
         return project_pins.note(folder, standing_notes.replayed(history), shown=shown)
     except Exception:  # noqa: BLE001 — a hook must never break the turn
         logger.debug("conduit_push: project pinboard note failed", exc_info=True)
-        return None
-
-
-def _computer_note() -> str | None:
-    try:
-        from . import pc_control_tool
-
-        return pc_control_tool.note()
-    except Exception:  # noqa: BLE001 — a hook must never break the turn
-        logger.debug("conduit_push: computer note failed", exc_info=True)
         return None
 
 
@@ -3551,35 +3507,13 @@ def _room_chat_note(session_id: str) -> str | None:
 def _transform_tool_result(**kwargs: Any) -> str | None:
     """session_search's result without the sessions of rooms with other
     people's agents (room_rules), a cron job's with what Conduit does
-    with its Bot Chat reports (cron_bot_chat), and a shared-browser tool's
-    that nothing answered with why that is in Conduit, its refusal of a
-    key with nothing named to press with how a key is pressed on the page
-    itself, or its close of a tab with what Conduit for desktop did with it
-    (turn_surface); None leaves any other result as it is."""
+    with its Bot Chat reports (cron_bot_chat); None leaves any other result
+    as it is."""
     if kwargs.get("tool_name") == cron_bot_chat.CRON_TOOL:
         try:
             return cron_bot_chat.annotate(kwargs.get("tool_name"), kwargs.get("result"))
         except Exception:  # noqa: BLE001 — a hook must never break the turn
             logger.debug("conduit_push: cron result note failed", exc_info=True)
-            return None
-    if kwargs.get("tool_name") in turn_surface.BROWSER_TOOLS:
-        try:
-            # A tool an execute_code script calls comes with no session id, only the script's task
-            # (_pre_tool_call): it is that script's chat, whose browser it uses.
-            try:
-                session_id = work_tool.code_chat(kwargs.get("session_id"), kwargs.get("turn_id"),
-                                                 kwargs.get("task_id"))[0]
-            except Exception:  # noqa: BLE001 — as the hook named it
-                session_id = kwargs.get("session_id")
-            try:
-                at_work = work_tool.in_workstream(session_id)
-            except Exception:  # noqa: BLE001 — told as a chat's, which holds for a workstream too
-                at_work = False
-            return (turn_surface.browser_unanswered(kwargs.get("tool_name"), kwargs.get("result"), at_work)
-                    or turn_surface.press_on_page(kwargs.get("tool_name"), kwargs.get("result"))
-                    or turn_surface.close_outcome(kwargs.get("tool_name"), kwargs.get("result"), session_id))
-        except Exception:  # noqa: BLE001 — a hook must never break the turn
-            logger.debug("conduit_push: shared browser note failed", exc_info=True)
             return None
     if kwargs.get("tool_name") != room_rules.SEARCH_TOOL:
         return None
@@ -3950,16 +3884,14 @@ def _room_platform(platform: Any) -> bool:
     return str(platform or "").strip().lower() == room_rules.ROOM_SOURCE
 
 
-def _turn_surface_note(platform: Any, message: Any, session_id: str = "",
-                       told: standing_notes.Told = standing_notes.never_told) -> str | None:
+def _turn_surface_note(platform: Any, message: Any, session_id: str = "") -> str | None:
     """Which Conduit surface sent this turn's message (turn_surface.py)."""
     transport = reply_sources.current_transport()
     try:
         from_conduit = _turn_source(platform, session_id) == "conduit"
     except Exception:  # noqa: BLE001 — a hook must never break the turn
         from_conduit = False
-    line = turn_surface.note(from_conduit, message, transport, session_id=session_id, platform=platform,
-                             told=told)
+    line = turn_surface.note(from_conduit, message, transport, session_id=session_id)
     if line is None:
         return None
     # Sent from the user's computer: the phone shows the turn's card too,
@@ -4132,13 +4064,6 @@ def _turn_end_handled(session_id: str) -> bool:
 def _end_parent_turn(session_id: str) -> None:
     with _parent_turns_lock:
         _parent_turns.pop(session_id, None)
-
-
-def _turn_running(session_id: str) -> bool:
-    """Whether any turn of ``session_id`` runs now."""
-    with _parent_turns_lock:
-        running = _parent_turns.get(session_id)
-    return running is not None and time.monotonic() - running[1] < PARENT_TURN_MAX_S
 
 
 def _inside_parent_turn(session_id: str, turn_id: Any) -> bool:

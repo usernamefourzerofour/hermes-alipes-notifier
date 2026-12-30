@@ -1007,7 +1007,7 @@ def test_register_adds_the_tool_and_its_skill():
     plugin.register(ctx)
     assert [tool["name"] for tool in tools] == ["conduit_call_user", "conduit_call_watch", "conduit_watch_report",
                                                   "conduit_settings", "conduit_present", "conduit_show", "conduit_notify", "conduit_health",
-                                                  "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_page_publish", "conduit_page_list", "conduit_page_read", "conduit_page_data", "conduit_pulse_add", "conduit_location", "conduit_user_computer", "conduit_maps", "conduit_calendar",
+                                                  "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_page_publish", "conduit_page_list", "conduit_page_read", "conduit_page_data", "conduit_pulse_add", "conduit_location", "conduit_maps", "conduit_calendar",
                                                   "conduit_phone", "conduit_contacts", "conduit_photos", "conduit_room",
                                                   "conduit_ask_owner", "conduit_free_busy", "conduit_ask_linked", "conduit_reminders", "conduit_guest_phone",
                                                       "work_list", "work_start", "work_send", "work_stop", "work_read",
@@ -1049,7 +1049,7 @@ def test_a_hermes_without_the_display_fields_still_gets_the_tool(home, paired):
                                 register_cli_command=lambda **kwargs: None, register_tool=register_tool)
     plugin.register(ctx)
     assert [name for name, _ in tools] == ["conduit_call_user", "conduit_call_watch", "conduit_watch_report", "conduit_settings",
-                                           "conduit_present", "conduit_show", "conduit_notify", "conduit_health", "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_page_publish", "conduit_page_list", "conduit_page_read", "conduit_page_data", "conduit_pulse_add", "conduit_location", "conduit_user_computer", "conduit_maps", "conduit_calendar", "conduit_phone",
+                                           "conduit_present", "conduit_show", "conduit_notify", "conduit_health", "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_page_publish", "conduit_page_list", "conduit_page_read", "conduit_page_data", "conduit_pulse_add", "conduit_location", "conduit_maps", "conduit_calendar", "conduit_phone",
                                            "conduit_contacts", "conduit_photos", "conduit_room", "conduit_ask_owner",
                                            "conduit_free_busy", "conduit_ask_linked", "conduit_reminders", "conduit_guest_phone", "work_list", "work_start",
                                            "work_send", "work_stop", "work_read", "work_close", "work_ask",
@@ -1406,21 +1406,21 @@ def test_a_slow_step_skips_the_steps_after_it_and_the_hook_still_returns_what_ca
 
     monkeypatch.setattr(plugin.conduit_first, "note", slow_note)
     asked = []
-    monkeypatch.setattr(plugin, "_computer_note", lambda: asked.append("computer") or "computer line")
-    monkeypatch.setattr(plugin, "_checklist_note", lambda session_id: asked.append("checklist") or "checklist line")
+    monkeypatch.setattr(plugin, "_room_chat_note", lambda session_id: asked.append("room") or "room line")
+    monkeypatch.setattr(plugin, "_own_room_note", lambda session_id, message: asked.append("own") or "own line")
 
     with caplog.at_level("WARNING"):
         context = plugin._pre_llm_call(session_id="rt-1", turn_id="t1")["context"]
 
     assert context.startswith("[Conduit: the phone call you placed just now went unanswered.")
-    assert "computer line" not in context and "checklist line" not in context
+    assert "room line" not in context and "own line" not in context
     assert asked == []
-    assert "over 0.05 s; skipped computer," in caplog.text and "checklist" in caplog.text
+    assert "over 0.05 s; skipped" in caplog.text and "room_chat, own_room" in caplog.text
 
     monkeypatch.setattr(plugin.conduit_first, "note", lambda: None)
     second = plugin._pre_llm_call(session_id="rt-1", turn_id="t2")["context"]
-    assert second.endswith("computer line\n\nchecklist line")
-    assert asked == ["computer", "checklist"]
+    assert second.endswith("room line\n\nown line")
+    assert asked == ["room", "own"]
 
 
 def test_the_notes_tied_to_this_turn_run_when_the_budget_is_spent(monkeypatch):
@@ -1493,9 +1493,9 @@ def test_a_tap_lock_held_elsewhere_gives_up_without_hearing_the_tap_and_the_next
 
 
 def test_every_step_runs_inside_the_hooks_budget(home, clock, monkeypatch):
-    monkeypatch.setattr(plugin, "_computer_note", lambda: "computer line")
-    monkeypatch.setattr(plugin, "_checklist_note", lambda session_id: "checklist line")
-    assert plugin._pre_llm_call(session_id="rt-1", turn_id="t1")["context"].endswith("computer line\n\nchecklist line")
+    monkeypatch.setattr(plugin, "_room_chat_note", lambda session_id: "room line")
+    monkeypatch.setattr(plugin, "_own_room_note", lambda session_id, message: "own line")
+    assert plugin._pre_llm_call(session_id="rt-1", turn_id="t1")["context"].endswith("room line\n\nown line")
 
 
 def test_a_subagent_turn_does_not_take_the_note(home, clock):
@@ -1512,7 +1512,6 @@ def test_an_unreadable_store_says_nothing_and_never_raises(home, monkeypatch):
     monkeypatch.setattr(calls, "get_hermes_home", lambda: (_ for _ in ()).throw(RuntimeError("no home")))
     assert calls.outcome_note("rt-1") is None
     assert plugin._pre_llm_call(session_id="rt-1") is None
-
 
 
 def _desktop_selects(home, monkeypatch, *ids):
@@ -1589,7 +1588,6 @@ def test_child_and_silent_turns_leave_no_start_time(home, fake, monkeypatch):
     _reply(session_id="st-1", turn_id="s1", assistant_response="[Silent]")
     assert plugin._turn_started == {}
     plugin._subagent_stop(child_session_id="child-9", parent_session_id="st-1")
-
 
 
 # --- Cron runs ---------------------------------------------------------------
@@ -2215,7 +2213,6 @@ def test_a_question_at_a_screen_rings_before_hermes_gives_up_on_it(home, fake, c
     assert waits == [due]
 
 
-
 @pytest.mark.parametrize("client, at_screen", [("desktop", True), ("terminal", True), (None, False)])
 def test_a_turn_another_client_sent_on_the_authority_is_at_its_screen(home, monkeypatch, client, at_screen):
     _from(monkeypatch, "local", None)
@@ -2311,21 +2308,6 @@ def test_a_computer_never_heard_from_isnt_known_on_a_clock_near_the_epoch(home):
     assert store.computer_listens() is False and store.computer_known() is False
     store.note_computer()
     assert store.computer_listens() is True and store.computer_known() is True
-
-
-def test_the_computer_line_reaches_main_turns_only(home, clock, monkeypatch):
-    from conduit_push import pc_control_tool
-    from conduit_push.pc_control_store import PcControlStore
-
-    monkeypatch.setattr(pc_control_tool, "get_hermes_home", lambda: home)
-    PcControlStore(home).note_computer("asuka-computer-1", "Asuka", "windows")
-    context = plugin._pre_llm_call(session_id="rt-1")["context"]
-    assert "conduit_user_computer" in context and "Asuka" in context
-    plugin._subagent_start(child_session_id="child-2")
-    try:
-        assert "conduit_user_computer" not in ((plugin._pre_llm_call(session_id="child-2") or {}).get("context") or "")
-    finally:
-        plugin._subagent_stop(child_session_id="child-2", parent_session_id="")
 
 
 def test_an_approvals_push_carries_its_command_and_its_notification_may_answer_it(home, fake, monkeypatch):
@@ -2790,7 +2772,6 @@ def test_a_ring_past_the_answer_window_is_not_followed(tmp_path, monkeypatch):
     assert store.followed_rings() == [_FOLLOWED_CALL]
     now[0] += 61
     assert store.followed_rings() == []
-
 
 
 def _speech_config(monkeypatch, server):
