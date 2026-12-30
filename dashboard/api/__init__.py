@@ -67,7 +67,6 @@ MODULES = (
     "workstreams",
     "waiting",
     "live_steps",
-    "pets",
     "live_work",
     "boards",
     "capabilities",

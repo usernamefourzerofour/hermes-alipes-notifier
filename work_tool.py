@@ -92,7 +92,7 @@ SHOW = "conduit_show"
 # chat that called them (Eric 2026-11-08: W14's map never reached the Bot
 # Chat; notifier issue 619: a vault prompt couldn't open there). A reaction
 # lands on a message in the chat it's called from (issue 3439).
-SHOWS_OR_ASKS = frozenset({"clarify", "conduit_notify", SHOW, "conduit_maps", "browser_vault", "conduit_react"})
+SHOWS_OR_ASKS = frozenset({"clarify", "conduit_notify", SHOW, "conduit_maps", "browser_vault"})
 # The browser the bot shares with the user in Conduit for desktop: Hermes' own
 # tools for it, which Conduit answers only for the chat a window shows. A
 # workstream's chat is hidden, so what it opened never reached the user's
@@ -11728,7 +11728,7 @@ ROOM_WORK_ACTIONS = {"start": "work_start", "list": "work_list", "read": "work_r
 # What a Linked Room's workstream never calls: what's in the room isn't the owner's to keep, and the work answers
 # only through the bot.
 LINKED_WORKER_NEVER = frozenset({
-    "memory", "skill_manage", "send_message", "message_agent", "react_to_message", "conduit_react", "cronjob", "cronjob_manage",
+    "memory", "skill_manage", "send_message", "message_agent", "react_to_message", "cronjob", "cronjob_manage",
     "conduit_call_user", "conduit_call_watch", "conduit_settings", "conduit_feed_manage", "conduit_room",
     # A helper's chat isn't this work's, so the limits wouldn't follow it.
     "delegate_task",

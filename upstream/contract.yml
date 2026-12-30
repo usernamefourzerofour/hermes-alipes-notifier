@@ -1231,7 +1231,7 @@ imports:
     required: ["_resolve_task_provider_model", "resolve_provider_client"]
     optional: ["scoped_runtime_main"]
   agent.background_review:
-    optional: ["_digest_history", "_record_review_usage_to_parent", "_snapshot_review_usage", "build_cache_parity_fork", "finish_background_review_run"]
+    optional: ["finish_background_review_run"]
   agent.completion_notices.rendering:
     required: ["format_process_notification"]
   agent.delegation_context:
@@ -1252,7 +1252,7 @@ imports:
   agent.session_source:
     optional: ["session_source_for"]
   agent.side_question:
-    optional: ["_FORK_PROMPT", "answer_side_question", "trim_snapshot_for_fork"]
+    optional: ["answer_side_question"]
   agent.subagents:
     optional: ["worktree"]
   agent.subagents.registry:
@@ -1366,7 +1366,7 @@ imports:
     optional: ["static_model_provider_conflict"]
   hermes_cli.plugins:
     required: ["invoke_hook"]
-    optional: ["VALID_HOOKS", "clear_thread_tool_whitelist", "set_thread_tool_whitelist"]
+    optional: ["VALID_HOOKS"]
   hermes_cli.plugins_cmd:
     optional: ["_discover_all_plugins", "_get_disabled_set", "_get_enabled_set"]
   hermes_cli.plugins_cmd_catalog:
@@ -1774,15 +1774,12 @@ routes:
   - GET /pc/state
   - POST /pc/stop
   - GET /personality
-  - GET /pet-said
   - POST /phone/exchange
   - POST /phone/ingest
   - POST /phone/key
   - GET /phone/status
   - POST /phone/wipe
   - GET /plugin-catalog
-  - GET /predict
-  - POST /predict
   - POST /present/answer
   - POST /present/exchange
   - GET /profiles/avatars

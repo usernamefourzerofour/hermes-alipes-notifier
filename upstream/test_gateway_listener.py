@@ -793,7 +793,7 @@ def _board_rule_turns(listener: "Listener", text: str) -> None:
     listener.run(script)
 
 
-def test_predictions_answer_for_a_chat_the_authority_runs(listener):
+listener):
     sid = _turn(listener, "plan my week")
     status, body = listener.plugin_call("predict", {"session_id": sid, "kind": "replies", "count": 2, "wait_s": 30},
                                         timeout=60)

@@ -2642,7 +2642,7 @@ def test_in_a_plugin_host_local_live_says_so(hermes, monkeypatch):
     ("get", "/local-live/status"), ("post", "/local-live/key"), ("post", "/watch-tools/grant"),
     ("post", "/watch-tools/memory-off"),
     ("post", "/watch-tools/revoke"), ("get", "/watch-audio/status"), ("post", "/sessions/takeover"),
-    ("get", "/sessions/desktop-views"), ("get", "/sessions/usage"), ("get", "/predict"), ("post", "/predict"),
+    ("get", "/sessions/desktop-views"), ("get", "/sessions/usage"), ("post", "/side-question"),
     ("post", "/rooms/drafts"), ("get", "/rooms/setup"), ("post", "/rooms/setup"),
 ])
 def test_every_dashboard_route_takes_conduit_profile(client, hermes, method, route):

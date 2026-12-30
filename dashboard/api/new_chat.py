@@ -79,7 +79,7 @@ def _on_dashboard(old: str, new: str) -> Optional[Tuple[Any, str, str, str]]:
     def stored(session: dict, session_id: str) -> str:
         return str(getattr(session.get("agent"), "session_id", None) or session.get("session_key") or session_id)
 
-    return (chats._predict_profile_scope(left), str(left.get("source") or "tui"), stored(left, old), stored(made, new))
+    return (chats._session_profile_scope(left), str(left.get("source") or "tui"), stored(left, old), stored(made, new))
 
 
 def new_chat_hook(body: Any) -> Optional[Callable[[], None]]:

@@ -29,7 +29,7 @@ core = api.core
 # that reads or drives a live chat belongs here, marked follows_chats.
 FOLLOWS_CHATS = {
     ("POST", "/sessions/takeover"), ("POST", "/turn-surface"), ("POST", "/turn-surface/discard"),
-    ("POST", "/browser/closed"), ("GET", "/predict"), ("POST", "/predict"), ("POST", "/side-question"),
+    ("POST", "/browser/closed"), ("POST", "/side-question"),
     ("GET", "/sessions/desktop-views"), ("POST", "/sessions/replaced"),
     ("POST", "/watch-tools/memory-off"),
     ("POST", "/watch-tools/grant"), ("POST", "/watch-tools/revoke"),
@@ -160,7 +160,7 @@ def test_a_ticket_that_fails_is_a_503_not_a_500(relaying, monkeypatch):
     def refused(home):
         raise PermissionError("bootstrap binding rejected")
     monkeypatch.setattr(core, "_chats_gateway_ticket", refused)
-    answer = _client().get(f"{BASE}/predict")
+    answer = _client().post(f"{BASE}/side-question", json={"session_id": "s1", "question": "why?"})
     assert answer.status_code == 503
     assert "PermissionError" in answer.json()["detail"]
 
@@ -184,7 +184,7 @@ def test_a_gateway_gone_mid_request_is_a_503(relaying, monkeypatch):
     def gone(*args):
         raise ConnectionResetError()
     monkeypatch.setattr(core, "_chats_gateway_call", gone)
-    answer = _client().get(f"{BASE}/predict")
+    answer = _client().post(f"{BASE}/side-question", json={"session_id": "s1", "question": "why?"})
     assert answer.status_code == 503
     assert "ConnectionResetError" in answer.json()["detail"]
 

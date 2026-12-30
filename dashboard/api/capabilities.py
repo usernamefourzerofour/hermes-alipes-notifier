@@ -346,22 +346,12 @@ ROUTE_CAPABILITIES = (
     # clears recorded on the host and pushed to every paired device
     # (notifications_clear.py).
     "notifications-clear",
-    # POST /predict, GET /predict: Conduit's Predictive features, answered
-    # by a no-tools fork of the chat for the asking device only.
-    "predict",
-    # POST /predict's "custom_instructions": the user's own guidance for
-    # one kind of guess, in the question as a marked preference section
-    # (hermes-conduit#2970). Older plugins ignore the field.
-    "predict-custom-instructions",
     # POST /side-question: Conduit's step summaries, answered as Hermes' /btw
     # answers but only to the asking device (no "[btw …]" note in Desktop).
     "side-question",
     # GET /live-steps: each running chat's step (thinking, a tool's category, waiting), for the
     # bots lists (live_steps.py).
     "live-steps",
-    # GET /pet-said: the line a bot said through its pet with conduit_pet_say, for Conduit's pet
-    # bubble (pet_say.py).
-    "pet-said",
     # GET /sessions/live-work: the open chat's turn running in the gateway (an API chat's, another
     # app's), its step and delegate agents, and the messages queued behind it (live_work.py).
     "chat-live-work",

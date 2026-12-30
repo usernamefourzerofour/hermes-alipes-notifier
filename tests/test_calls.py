@@ -1007,7 +1007,7 @@ def test_register_adds_the_tool_and_its_skill():
     plugin.register(ctx)
     assert [tool["name"] for tool in tools] == ["conduit_call_user", "conduit_call_watch", "conduit_watch_report",
                                                   "conduit_settings", "conduit_present", "conduit_show", "conduit_notify", "conduit_health",
-                                                  "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_pet_say", "conduit_page_publish", "conduit_page_list", "conduit_page_read", "conduit_page_data", "conduit_pulse_add", "conduit_react", "conduit_location", "conduit_user_computer", "conduit_studio", "conduit_maps", "conduit_calendar",
+                                                  "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_page_publish", "conduit_page_list", "conduit_page_read", "conduit_page_data", "conduit_pulse_add", "conduit_location", "conduit_user_computer", "conduit_studio", "conduit_maps", "conduit_calendar",
                                                   "conduit_phone", "conduit_contacts", "conduit_photos", "conduit_room",
                                                   "conduit_ask_owner", "conduit_free_busy", "conduit_ask_linked", "conduit_reminders", "conduit_guest_phone",
                                                       "work_list", "work_start", "work_send", "work_stop", "work_read",
@@ -1049,7 +1049,7 @@ def test_a_hermes_without_the_display_fields_still_gets_the_tool(home, paired):
                                 register_cli_command=lambda **kwargs: None, register_tool=register_tool)
     plugin.register(ctx)
     assert [name for name, _ in tools] == ["conduit_call_user", "conduit_call_watch", "conduit_watch_report", "conduit_settings",
-                                           "conduit_present", "conduit_show", "conduit_notify", "conduit_health", "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_pet_say", "conduit_page_publish", "conduit_page_list", "conduit_page_read", "conduit_page_data", "conduit_pulse_add", "conduit_react", "conduit_location", "conduit_user_computer", "conduit_studio", "conduit_maps", "conduit_calendar", "conduit_phone",
+                                           "conduit_present", "conduit_show", "conduit_notify", "conduit_health", "conduit_inbox", "conduit_feeds", "conduit_feed_manage", "conduit_event_routes", "conduit_chat_done", "conduit_page_publish", "conduit_page_list", "conduit_page_read", "conduit_page_data", "conduit_pulse_add", "conduit_location", "conduit_user_computer", "conduit_studio", "conduit_maps", "conduit_calendar", "conduit_phone",
                                            "conduit_contacts", "conduit_photos", "conduit_room", "conduit_ask_owner",
                                            "conduit_free_busy", "conduit_ask_linked", "conduit_reminders", "conduit_guest_phone", "work_list", "work_start",
                                            "work_send", "work_stop", "work_read", "work_close", "work_ask",
@@ -1059,20 +1059,6 @@ def test_a_hermes_without_the_display_fields_still_gets_the_tool(home, paired):
     # Hermes passes the agent itself as parent_agent; only a child session is refused.
     assert json.loads(handler({"reason": "Done.", "asked_by_user": True}, session_id="st-1", parent_agent=object(),
                               task_id="t"))["ok"] is True
-
-
-def test_predictions_get_a_helper_model_slot(home, paired):
-    tasks = []
-    ctx = types.SimpleNamespace(profile_name="default", register_hook=lambda name, fn: None,
-                                register_cli_command=lambda **kwargs: None, register_tool=lambda **kwargs: None,
-                                register_auxiliary_task=lambda key, **kwargs: tasks.append((key, kwargs)))
-    plugin.register(ctx)
-    predict = dict(tasks)["conduit_predict"]
-    # The dashboard's predictions read the same slot.
-    assert plugin.PREDICT_TASK == "conduit_predict"
-    assert predict["display_name"] == "Conduit predictions" and predict["description"]
-    # Pulse's own stays too.
-    assert "pulse_memory" in dict(tasks)
 
 
 def test_a_hermes_without_helper_model_slots_still_loads(home, paired):
@@ -1421,20 +1407,20 @@ def test_a_slow_step_skips_the_steps_after_it_and_the_hook_still_returns_what_ca
     monkeypatch.setattr(plugin.conduit_first, "note", slow_note)
     asked = []
     monkeypatch.setattr(plugin, "_computer_note", lambda: asked.append("computer") or "computer line")
-    monkeypatch.setattr(plugin.reactions, "note", lambda session_id: asked.append("reactions") or "reactions line")
+    monkeypatch.setattr(plugin, "_checklist_note", lambda session_id: asked.append("checklist") or "checklist line")
 
     with caplog.at_level("WARNING"):
         context = plugin._pre_llm_call(session_id="rt-1", turn_id="t1")["context"]
 
     assert context.startswith("[Conduit: the phone call you placed just now went unanswered.")
-    assert "computer line" not in context and "reactions line" not in context
+    assert "computer line" not in context and "checklist line" not in context
     assert asked == []
-    assert "over 0.05 s; skipped computer," in caplog.text and "reactions" in caplog.text
+    assert "over 0.05 s; skipped computer," in caplog.text and "checklist" in caplog.text
 
     monkeypatch.setattr(plugin.conduit_first, "note", lambda: None)
     second = plugin._pre_llm_call(session_id="rt-1", turn_id="t2")["context"]
-    assert second.endswith("computer line\n\nreactions line")
-    assert asked == ["computer", "reactions"]
+    assert second.endswith("computer line\n\nchecklist line")
+    assert asked == ["computer", "checklist"]
 
 
 def test_the_notes_tied_to_this_turn_run_when_the_budget_is_spent(monkeypatch):
@@ -1473,38 +1459,6 @@ def test_a_tap_note_is_never_lost_to_a_slow_turn(home, clock, monkeypatch):
     assert plugin._pre_llm_call(session_id="rt-1", turn_id="t2", user_message=message) is None
 
 
-def test_a_held_hermes_write_lock_does_not_hold_the_hook_and_the_reactions_come_next_turn(home, clock, monkeypatch):
-    # Hermes' reaction stamp waits up to 20 s for the store's write lock and
-    # takes no shorter patience (notifier#1280). Held here until the test
-    # lets go: the hook returns without waiting, and the reactions it takes
-    # after that are in the next turn's note, not lost.
-    release = threading.Event()
-    reaction = [{"row_id": 1, "role": "assistant", "emoji": "❤️", "text": "Done."}]
-    reaction_left = list(reaction)
-
-    def held_take(session_id, **kwargs):
-        release.wait(10)
-        taken, reaction_left[:] = list(reaction_left), []  # Hermes stamps each one seen as it hands it over
-        return taken
-
-    monkeypatch.setattr(plugin.reactions, "take", held_take)
-    monkeypatch.setattr(plugin.reactions, "TAKE_WAIT_S", 0.05)
-    monkeypatch.setattr(plugin, "_computer_note", lambda: "computer line")
-    started = time.monotonic()
-    first = plugin._pre_llm_call(session_id="rt-1", turn_id="t1")["context"]
-    assert time.monotonic() - started < 1
-    assert first == "computer line"
-
-    release.set()
-    for _ in range(100):
-        if plugin.reactions._late.get("rt-1"):
-            break
-        time.sleep(0.02)
-    second = plugin._pre_llm_call(session_id="rt-1", turn_id="t2")["context"]
-    assert second == "computer line\n\n" + plugin.reactions.format_note(reaction)
-    assert plugin._pre_llm_call(session_id="rt-1", turn_id="t3")["context"] == "computer line"
-
-
 def test_a_checklist_lock_held_elsewhere_costs_the_hook_a_moment_and_the_tick_comes_next_turn(home, monkeypatch):
     from conduit_push import checklist_store
 
@@ -1540,8 +1494,8 @@ def test_a_tap_lock_held_elsewhere_gives_up_without_hearing_the_tap_and_the_next
 
 def test_every_step_runs_inside_the_hooks_budget(home, clock, monkeypatch):
     monkeypatch.setattr(plugin, "_computer_note", lambda: "computer line")
-    monkeypatch.setattr(plugin.reactions, "note", lambda session_id: "reactions line")
-    assert plugin._pre_llm_call(session_id="rt-1", turn_id="t1")["context"].endswith("computer line\n\nreactions line")
+    monkeypatch.setattr(plugin, "_checklist_note", lambda session_id: "checklist line")
+    assert plugin._pre_llm_call(session_id="rt-1", turn_id="t1")["context"].endswith("computer line\n\nchecklist line")
 
 
 def test_a_subagent_turn_does_not_take_the_note(home, clock):

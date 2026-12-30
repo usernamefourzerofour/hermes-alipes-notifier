@@ -133,7 +133,7 @@ def test_conduit_first_computer_and_board_are_standing(progress_gateway, monkeyp
 
 def test_news_of_the_turn_is_never_held_back(progress_gateway, monkeypatch):
     gateway = progress_gateway
-    monkeypatch.setattr(plugin.reactions, "note", lambda _session: "[Conduit: the user reacted 👍.]")
+    monkeypatch.setattr(plugin, "_checklist_note", lambda _session: "[Conduit: the user reacted 👍.]")
     first = gateway.turn(CONDUIT, "first")
     second = gateway.turn(CONDUIT, "second", conversation_history=_replayed(first))
     assert second == "[Conduit: the user reacted 👍.]"

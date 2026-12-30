@@ -19,8 +19,8 @@ from hermes_constants import get_hermes_home
 
 from . import (pulse_asks, explicit_progress, bot_chat_adopt, bot_chat_desktop, browser_look, device_asks, call_tool, carried_display, carried_rows, call_watches, calls, chat_done_tool, chat_mute, chat_on_screen, clarify_loop, client, compacting_shown, compaction_skip, conduit_first, conduit_here, cron_bot_chat, cron_push_outcomes, cron_recovery_scope, cron_runs, goal_continuations,
                desktop_selected, dictation_vocabulary, event_routes, event_routes_tool, feed_manage_tool, feed_tool, forks, guest_admissions, guest_phone_tool, guest_reminders_tool, guest_rules, health_tool, helper_holds, helper_routes, hidden_silence, hook_gap, inbox_tool, leaked_calls, link_ask_tool, link_asks, live_activity, live_steps,
-               location_tool, maps_tool, memory_scan, notifications_clear, notify_tool, page_tool, pc_control_tool, pet_say_tool, phone_tool, present_tool, profile_copies, project_pins, pulse, pulse_tag,
-               quiet_turns, reactions, reply_sources, reply_speed, resume_trace, review_notices,
+               location_tool, maps_tool, memory_scan, notifications_clear, notify_tool, page_tool, pc_control_tool, phone_tool, present_tool, profile_copies, project_pins, pulse, pulse_tag,
+               quiet_turns, reply_sources, reply_speed, resume_trace, review_notices,
                room_asks, room_chats, room_cleanup, room_cutoff, room_free_busy, room_identity, room_invites,
                room_memory, room_planner, room_posts, room_pushes, room_rules, room_tool, standing_notes,
                push_place, room_wakeups, screen_lock, session_titles, settings_tool, show_tool, studio_tool, thread_turns, tool_dispatch, turn_surface, voice_archive,
@@ -69,25 +69,6 @@ _session_homes: dict[str, Any] = {}
 # a chat's close after that end is no stopped turn of its own (issue 820).
 _ended_turns: dict[str, None] = {}
 PARENT_TURN_MAX_S = 6 * 3600.0
-# Predictive's fast model (dashboard/api/chats.py, PREDICT_TASK) as one of
-# Hermes' helper model slots, so Conduit's Models & providers and Hermes'
-# Models page can set it (hermes-conduit stage 2 of configuring Hermes).
-PREDICT_TASK = "conduit_predict"
-PREDICT_TASK_NAME = "Conduit predictions"
-PREDICT_TASK_DESCRIPTION = ("Suggested replies and draft guesses in Conduit, when Predictive uses the fast "
-                            "model. Unset, the chat's own model answers.")
-
-
-def _register_predict_task(ctx: Any) -> None:
-    """Lists Predictive's fast model among Hermes' helper models; an older
-    Hermes without them keeps reading it from config as before."""
-    try:
-        ctx.register_auxiliary_task(PREDICT_TASK, display_name=PREDICT_TASK_NAME,
-                                    description=PREDICT_TASK_DESCRIPTION)
-    except Exception:  # noqa: BLE001 — no helper slot; config still works
-        logger.debug("conduit_push: no auxiliary task for predictions", exc_info=True)
-
-
 def _current_profile() -> str:
     """The profile this turn runs in (session_titles.current_profile), else
     the one this load registered for."""
@@ -133,7 +114,6 @@ def register(ctx: Any) -> None:
     # Pulse (designs/proactivity.md): off unless turned on, and then only
     # the gateway process sends anything.
     pulse.register(ctx)
-    _register_predict_task(ctx)
     if hasattr(ctx, "on_unload"):
         ctx.on_unload(_unload)
     # A group room's turns aren't saved into the memory provider as the
@@ -295,14 +275,10 @@ def register(ctx: Any) -> None:
     # The agent marks its chat done in Conduit's Sessions list, when the user
     # or their own instructions ask (hermes-conduit: Done chats).
     chat_done_tool.register(ctx, is_child=_is_child)
-    # The bot says a short line through its pet in Conduit (Hermes' pets),
-    # offered only while it has one (hermes-conduit: Pets (petdex)).
-    pet_say_tool.register(ctx, is_child=_is_child)
     # Pages: HTML documents Hermes publishes and keeps updating, which the
     # user opens in Conduit's Pages and in a chat (hermes-conduit: Pages).
     page_tool.register(ctx, is_child=_is_child)
     pulse_asks.register(ctx, is_child=_is_child)
-    reactions.register(ctx, is_child=_is_child)
     # Where the user is, as Conduit shares it, with place rules and its skill.
     location_tool.register(ctx, is_child=_is_child, profile=_current_profile,
                            skill_path=Path(__file__).resolve().parent / "skills" / location_tool.SKILL_NAME / "SKILL.md")
@@ -3325,8 +3301,6 @@ def _pre_llm_call(**kwargs: Any) -> dict[str, str] | None:
         ("work_digest", None if child else (lambda: _work_digest(session_id, told, kwargs.get("conversation_history")))),
         # Another chat's own questions that still wait on the user (work_tool).
         ("asked", None if child else (lambda: _asked_note(session_id, turn_surface.turn_entry(session_id) == "spoken"))),
-        # Reactions the user added to messages since (reactions), once.
-        ("reactions", None if child else (lambda: reactions.note(session_id))),
         # Checklist cards the user ticked in Conduit since (checklist_store), once.
         ("checklist", None if child else (lambda: _checklist_note(session_id))),
         # Interactive cards the user changed in Conduit since (card_state_store), once.

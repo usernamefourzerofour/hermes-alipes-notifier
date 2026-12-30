@@ -3009,7 +3009,7 @@ def test_strict_keeps_tools_to_workstreams(on, hermes, tool):
 
 
 @pytest.mark.parametrize("tool", ["work_start", "work_send", "clarify", "memory", "tool_search", "tool_describe",
-                                  "conduit_show", "conduit_maps", "browser_vault", "conduit_react",
+                                  "conduit_show", "conduit_maps", "browser_vault",
                                   "desktop_preview", "drive_preview", "annotate_preview", "conduit_studio"])
 def test_strict_allows_the_coordinators_own_tools(on, hermes, tool):
     assert work.tool_block(BOT_CHAT, tool, {}) is None
