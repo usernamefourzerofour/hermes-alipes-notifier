@@ -158,9 +158,6 @@ ROUTE_CAPABILITIES = (
     # A contact's "dates": a birthday in another calendar, or an anniversary,
     # shared by the user for that person (phone_store._contact_dates).
     "phone-contact-dates",
-    # sharing.photos, a batch's "photos" ({full, upsert, delete}) and
-    # "photo_files" (a picture the user said yes to), and the send_photo change.
-    "phone-photos",
     # sharing.turn_status: the phone's battery, Low Power Mode, CarPlay and
     # Focus go with each message sent from Conduit, on one line (issue 888).
     "phone-turn-status",

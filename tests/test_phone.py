@@ -1,9 +1,7 @@
-import base64
 import importlib.util
 import json
 import os
 import pathlib
-from pathlib import Path
 import sqlite3
 import stat
 import sys
@@ -286,7 +284,7 @@ def test_a_new_device_key_drops_the_device_data_and_the_same_key_keeps_it(store,
     fresh = Phone(DEVICE)
     fresh.accept(store.register_key(fresh.key_request()))
     status = store.status(DEVICE)["device"]
-    assert status["counts"] == {"events": 0, "reminders": 0, "calendars": 0, "contacts": 0, "alarms": 0, "photos": 0} and status["pending"] == 0
+    assert status["counts"] == {"events": 0, "reminders": 0, "calendars": 0, "contacts": 0, "alarms": 0} and status["pending"] == 0
     assert status["last_sync"] is None
     assert store.ingest(fresh.seal(_batch("batch-0003")))["events"] == 5
 
@@ -591,7 +589,7 @@ def test_calendar_off_and_reminders_off_forget_them(store, iphone):
     store.ingest(iphone.seal(_batch()))
     store.ingest(iphone.seal(_batch("batch-0002", sent_at="2026-10-14T08:05:00+01:00",
                                     sharing=_sharing(calendar="off", reminders=False))))
-    assert store.status(DEVICE)["device"]["counts"] == {"events": 0, "reminders": 0, "calendars": 0, "contacts": 0, "alarms": 0, "photos": 0}
+    assert store.status(DEVICE)["device"]["counts"] == {"events": 0, "reminders": 0, "calendars": 0, "contacts": 0, "alarms": 0}
     with pytest.raises(phone.PhoneError) as error:
         store.add_change("add_reminder", {"title": "Milk"})
     assert error.value.code == "nothing_shared"
@@ -800,7 +798,7 @@ def test_bad_batches_are_refused_whole(store, iphone, change, code):
     with pytest.raises(phone.PhoneError) as error:
         store.ingest(iphone.seal(batch))
     assert error.value.code == code
-    assert store.status(DEVICE)["device"]["counts"] == {"events": 0, "reminders": 0, "calendars": 0, "contacts": 0, "alarms": 0, "photos": 0}
+    assert store.status(DEVICE)["device"]["counts"] == {"events": 0, "reminders": 0, "calendars": 0, "contacts": 0, "alarms": 0}
 
 
 @pytest.mark.parametrize("change", [
@@ -850,13 +848,13 @@ def test_unshared_sections_are_dropped_unread(store, iphone):
     batch = _batch(sharing=_sharing(calendar="off", reminders=False, status=False, focus=False))
     batch["events"]["upsert"][0]["start"] = "garbage"
     store.ingest(iphone.seal(batch))
-    assert store.status(DEVICE)["device"]["counts"] == {"events": 0, "reminders": 0, "calendars": 0, "contacts": 0, "alarms": 0, "photos": 0}
+    assert store.status(DEVICE)["device"]["counts"] == {"events": 0, "reminders": 0, "calendars": 0, "contacts": 0, "alarms": 0}
 
 
 def test_status_carries_counts_never_content(store, iphone):
     store.ingest(iphone.seal(_batch()))
     status = store.status(DEVICE)
-    assert status["device"]["counts"] == {"events": 5, "reminders": 3, "calendars": 5, "contacts": 0, "alarms": 0, "photos": 0}
+    assert status["device"]["counts"] == {"events": 5, "reminders": 3, "calendars": 5, "contacts": 0, "alarms": 0}
     assert status["device"]["sharing"]["calendar"] == "full"
     assert "Dentist" not in json.dumps(status) and "Personal" not in json.dumps(status)
 
@@ -1332,7 +1330,7 @@ def test_pending_refuses_a_change_id_it_does_not_have(home):
 def test_every_tools_pending_refuses_a_change_id_it_does_not_have(home):
     _shared(home)
     asks = {"action": "pending", "change_id": "ch_AAAAAAAAAAAAAAAA"}
-    for handle in (tool.handle_calendar, tool.handle_phone, tool.handle_contacts, tool.handle_photos):
+    for handle in (tool.handle_calendar, tool.handle_phone, tool.handle_contacts):
         assert json.loads(handle(dict(asks)))["error"] == "not_found", handle.__name__
 
 
@@ -2471,264 +2469,6 @@ def test_the_contacts_tool_asks_the_phone_to_add_change_and_delete(home):
     assert pending["ok"] is True and {change["kind"] for change in pending["changes"]} >= {"add_contact", "update_contact"}
 
 
-# --- Photos ---------------------------------------------------------------------------
-
-PHOTOS = [
-    {"id": "ph_beach", "at": "2026-08-02T18:30:00+01:00", "kind": "photo", "favorite": True,
-     "labels": ["beach", "sunset", "sky", "Beach"], "place": "Brighton", "w": 4032, "h": 3024},
-    {"id": "ph_receipt", "at": "2026-10-10T12:05:00+01:00", "kind": "photo",
-     "labels": ["receipt", "document"], "text": "Hardware Co. 2 umbrellas Total 23.40", "place": "London"},
-    {"id": "ph_shot", "at": "2026-10-12T09:00:00+01:00", "kind": "screenshot", "labels": ["text"],
-     "text": "Boarding pass LHR"},
-    {"id": "ph_dog", "at": "2026-10-13T08:00:00+01:00", "labels": ["dog", "beach"], "place": "Brighton"},
-]
-JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64 + b"\xff\xd9"
-
-
-def _photo_batch(batch_id="batch-0001", sent_at="2026-10-14T08:00:00+01:00", photos=None, files=None,
-                 **sharing):
-    extra = {"photos": photos if photos is not None else {"full": True, "upsert": PHOTOS}}
-    if files is not None:
-        extra["photo_files"] = files
-    return _batch(batch_id, sent_at=sent_at, sharing=_sharing(**{"photos": True, **sharing}), **extra)
-
-
-def _search(store, **kw):
-    with store.reader("photos") as (db, device):
-        return store.photos(db, device["id"], **kw)
-
-
-def test_photos_land_rank_by_words_and_are_forgotten_when_turned_off(store, iphone):
-    answer = store.ingest(iphone.seal(_photo_batch()))
-    assert answer["photos"] == 4 and answer["skipped_photos"] == 0
-    found, matched = _search(store, query="beach")
-    # Both words beat one; then the newest first.
-    assert [photo["id"] for photo in found] == ["ph_dog", "ph_beach"] and matched == 2
-    assert [photo["id"] for photo in _search(store, query="dog beach")[0]] == ["ph_dog", "ph_beach"]
-    # Labels keep one of each, in any case.
-    assert found[1]["labels"] == ["beach", "sunset", "sky"] and found[1]["favorite"] is True
-    assert [photo["id"] for photo in _search(store, query="receipts hardware")[0]] == ["ph_receipt"]
-    assert [photo["id"] for photo in _search(store, query="screenshot")[0]] == ["ph_shot"]
-    assert [photo["id"] for photo in _search(store, favorites=True)[0]] == ["ph_beach"]
-    start = int(datetime(2026, 10, 11, tzinfo=timezone.utc).timestamp())
-    assert [photo["id"] for photo in _search(store, start=start)[0]] == ["ph_dog", "ph_shot"]
-    assert _search(store, query="giraffe") == ([], 0)
-    # Whole words only; a repeated word counts once; punctuation finds nothing.
-    assert _search(store, query="bea") == ([], 0)
-    assert [photo["id"] for photo in _search(store, query="beach beach beach dog")[0]] == ["ph_dog", "ph_beach"]
-    assert _search(store, query="!!! 🐶") == ([], 0)
-    # Singular finds plural and back.
-    assert [photo["id"] for photo in _search(store, query="beaches")[0]] == ["ph_dog", "ph_beach"]
-    assert [photo["id"] for photo in _search(store, query="umbrella")[0]] == ["ph_receipt"]
-    assert [photo["id"] for photo in _search(store, query="passes")[0]] == ["ph_shot"]
-    assert phone._word_forms("movies") >= {"movie", "movy"}
-    assert "flies" in phone._word_forms("fly") and "pony" in phone._word_forms("ponies")
-    assert "leaves" in phone._word_forms("leaf") and "leaf" in phone._word_forms("leaves")
-    assert "knives" in phone._word_forms("knife") and "knife" in phone._word_forms("knives")
-    assert "dwarves" in phone._word_forms("dwarf") and "wharf" in phone._word_forms("wharves")
-    assert "caves" not in phone._word_forms("cafe") and "cafe" not in phone._word_forms("caves")
-    # Text without spaces is searched inside, for any word.
-    store.ingest(iphone.seal(_photo_batch("batch-0001b", sent_at="2026-10-14T08:00:10+01:00", photos={
-        "upsert": [{"id": "ph_tokyo", "at": "2026-10-01T07:00:00+01:00", "text": "東京タワー合計2024円"}]})))
-    assert [photo["id"] for photo in _search(store, query="タワー")[0]] == ["ph_tokyo"]
-    assert [photo["id"] for photo in _search(store, query="2024")[0]] == ["ph_tokyo"]
-    # Half-width katakana too; one letter is only found as a word of its own.
-    store.ingest(iphone.seal(_photo_batch("batch-0001d", sent_at="2026-10-14T08:00:15+01:00", photos={
-        "upsert": [{"id": "ph_cafe", "at": "2026-10-02T07:00:00+01:00", "text": "ｶﾌｪABC x"}]})))
-    assert [photo["id"] for photo in _search(store, query="ｶﾌｪ")[0]] == ["ph_cafe"]
-    assert [photo["id"] for photo in _search(store, query="abc")[0]] == ["ph_cafe"]
-    assert _search(store, query="ｶ") == ([], 0)
-    assert _search(store, query="京") == ([], 0)
-    assert [photo["id"] for photo in _search(store, query="x")[0]] == ["ph_cafe"]
-    # Full-width and half-width forms match either way (NFKC): what a
-    # Japanese IME types finds half-width text, and full-width digits match.
-    assert [photo["id"] for photo in _search(store, query="カフェ")[0]] == ["ph_cafe"]
-    assert [photo["id"] for photo in _search(store, query="ＡＢＣ")[0]] == ["ph_cafe"]
-    assert [photo["id"] for photo in _search(store, query="２０２４")[0]] == ["ph_tokyo"]
-    store.ingest(iphone.seal(_photo_batch("batch-0001f", sent_at="2026-10-14T08:00:16+01:00", photos={
-        "upsert": [{"id": "ph_wide", "at": "2026-10-02T08:00:00+01:00", "text": "ラーメン　２０２５"}]})))
-    assert [photo["id"] for photo in _search(store, query="ﾗｰﾒﾝ")[0]] == ["ph_wide"]
-    assert [photo["id"] for photo in _search(store, query="2025")[0]] == ["ph_wide"]
-    store.ingest(iphone.seal(_photo_batch("batch-0001g", sent_at="2026-10-14T08:00:17+01:00", photos={
-        "delete": ["ph_wide"]})))
-    store.ingest(iphone.seal(_photo_batch("batch-0001e", sent_at="2026-10-14T08:00:18+01:00", photos={
-        "delete": ["ph_cafe"]})))
-    store.ingest(iphone.seal(_photo_batch("batch-0001c", sent_at="2026-10-14T08:00:20+01:00", photos={
-        "delete": ["ph_tokyo"]})))
-    assert store.status(DEVICE)["device"]["counts"]["photos"] == 4
-    # A diff deletes and upserts; a bad photo is left out, not the batch.
-    store.ingest(iphone.seal(_photo_batch("batch-0002", sent_at="2026-10-14T08:01:00+01:00", photos={
-        "delete": ["ph_shot"], "upsert": [{"id": "ph_new", "at": "2026-10-14T07:00:00+01:00", "labels": ["cat"]},
-                                         {"id": "ph_bad", "at": "yesterday"}]})))
-    assert {photo["id"] for photo in _search(store)[0]} == {"ph_beach", "ph_receipt", "ph_dog", "ph_new"}
-    store.ingest(iphone.seal(_batch("batch-0003", sent_at="2026-10-14T08:02:00+01:00", sharing=_sharing())))
-    assert store.status(DEVICE)["device"]["counts"]["photos"] == 0
-    # Sent while off, nothing is kept.
-    store.ingest(iphone.seal(_batch("batch-0004", sent_at="2026-10-14T08:03:00+01:00", sharing=_sharing(),
-                                    photos={"full": True, "upsert": PHOTOS})))
-    assert store.status(DEVICE)["device"]["counts"]["photos"] == 0
-
-
-def test_only_the_newest_photos_are_kept(store, iphone, monkeypatch):
-    monkeypatch.setattr(phone, "MAX_PHOTOS", 2)
-    store.ingest(iphone.seal(_photo_batch()))
-    assert {photo["id"] for photo in _search(store)[0]} == {"ph_dog", "ph_shot"}
-
-
-def test_a_photo_is_sent_only_by_its_picture_once_the_user_says_yes(store, iphone):
-    store.ingest(iphone.seal(_photo_batch(auto_add=True)))
-    with pytest.raises(phone.PhoneError) as raised:
-        store.add_change("send_photo", None, {"photo_id": "ph_nope"})
-    assert raised.value.code == "unknown_photo" and f"device {DEVICE}" in str(raised.value)
-    with pytest.raises(phone.PhoneError):
-        store.add_change("send_photo", {"x": 1}, {"photo_id": "ph_beach"})
-    change = store.add_change("send_photo", None, {"photo_id": "ph_beach"}, reason="The sunset you asked about")
-    # Never without asking, and a day at most.
-    assert change["auto"] is False and change["summary"] == "Send a photo from Sun 02 Aug 18:30 in Brighton"
-    assert phone.parse_time(change["expires_at"], "x").timestamp() == NOW + phone.PHOTO_TTL_S
-    [sent] = iphone.changes(store)
-    assert sent["target"] == {"photo_id": "ph_beach"}
-    assert sent["fields"] == {"taken": "2026-08-02T18:30:00+01:00", "place": "Brighton"}
-    # The phone's word alone doesn't send it.
-    iphone.changes(store, results=[{"id": change["id"], "outcome": "applied"}], call_id="call-00000002")
-    assert store.change_outcome(change["id"])["state"] == "pending"
-    # A picture for no waiting send is left out; a JPEG only.
-    other = {"change_id": "ch_" + "x" * 12, "data": base64.b64encode(JPEG).decode()}
-    answer = store.ingest(iphone.seal(_photo_batch("batch-0002", sent_at="2026-10-14T08:01:00+01:00",
-                                                   photos={}, files=[other])))
-    assert "photos_sent" not in answer
-    with pytest.raises(phone.PhoneError):
-        store.ingest(iphone.seal(_photo_batch("batch-0003", sent_at="2026-10-14T08:02:00+01:00", photos={},
-                                              files=[{"change_id": change["id"],
-                                                      "data": base64.b64encode(b"GIF89a").decode()}])))
-    answer = store.ingest(iphone.seal(_photo_batch(
-        "batch-0004", sent_at="2026-10-14T08:03:00+01:00", photos={},
-        files=[{"change_id": change["id"], "data": base64.b64encode(JPEG).decode()}])))
-    assert answer["photos_sent"] == [change["id"]]
-    outcome = store.change_outcome(change["id"])
-    path = Path(outcome["result"])
-    assert outcome["state"] == "applied" and path.read_bytes() == JPEG and path.parent.name == DEVICE
-    if os.name == "posix":
-        assert path.stat().st_mode & 0o777 == 0o600
-    view = next(item for item in store.changes() if item["id"] == change["id"])
-    assert view["result"] == str(path) and view["taken"] == "2026-08-02T18:30:00+01:00"
-    # Sent twice (a retry), it's kept once.
-    again = store.ingest(iphone.seal(_photo_batch(
-        "batch-0005", sent_at="2026-10-14T08:04:00+01:00", photos={},
-        files=[{"change_id": change["id"], "data": base64.b64encode(JPEG).decode()}])))
-    assert "photos_sent" not in again
-    # Photos turned off: the pictures go too, and when and where it was taken.
-    store.ingest(iphone.seal(_batch("batch-0006", sent_at="2026-10-14T08:05:00+01:00", sharing=_sharing())))
-    assert not path.exists()
-    view = next(item for item in store.changes() if item["id"] == change["id"])
-    assert "taken" not in view and "place" not in view and not view.get("result")
-
-
-def test_a_sent_photo_is_kept_a_week_and_goes_with_a_wipe(tmp_path, monkeypatch):
-    now = [NOW]
-    store = phone.PhoneStore(tmp_path, clock=lambda: now[0])
-    handset = Phone()
-    handset.accept(store.register_key(handset.key_request()))
-    store.ingest(handset.seal(_photo_batch()))
-    change = store.add_change("send_photo", None, {"photo_id": "ph_dog"})
-    store.ingest(handset.seal(_photo_batch("batch-0002", sent_at="2026-10-14T08:01:00+01:00", photos={},
-                                           files=[{"change_id": change["id"],
-                                                   "data": base64.b64encode(JPEG).decode()}])))
-    path = Path(store.change_outcome(change["id"])["result"])
-    os.utime(path, (NOW - phone.PHOTO_KEPT_S - 1,) * 2)
-    store.ingest(handset.seal(_photo_batch("batch-0003", sent_at="2026-10-14T08:02:00+01:00", photos={})))
-    assert not path.exists()
-    change = store.add_change("send_photo", None, {"photo_id": "ph_dog"})
-    store.ingest(handset.seal(_photo_batch("batch-0004", sent_at="2026-10-14T08:03:00+01:00", photos={},
-                                           files=[{"change_id": change["id"],
-                                                   "data": base64.b64encode(JPEG).decode()}])))
-    path = Path(store.change_outcome(change["id"])["result"])
-    assert path.exists()
-    store.wipe(DEVICE)
-    assert not path.exists() and not store.photos_dir(DEVICE).exists()
-
-
-def test_a_sent_photo_goes_without_another_upload_and_a_late_one_never_lands(tmp_path):
-    now = [NOW]
-    store = phone.PhoneStore(tmp_path, clock=lambda: now[0])
-    handset = Phone()
-    handset.accept(store.register_key(handset.key_request()))
-    store.ingest(handset.seal(_photo_batch()))
-
-    def send(batch_id, sent_at, change):
-        return store.ingest(handset.seal(_photo_batch(batch_id, sent_at=sent_at, photos={}, files=[
-            {"change_id": change["id"], "data": base64.b64encode(JPEG).decode()}])))
-
-    # Past its day, though nothing marked it expired yet: the picture isn't taken.
-    late = store.add_change("send_photo", None, {"photo_id": "ph_dog"})
-    now[0] += phone.PHOTO_TTL_S + 1
-    answer = send("batch-0002", "2026-10-15T08:01:00+01:00", late)
-    assert "photos_sent" not in answer and store.change_outcome(late["id"])["state"] == "expired"
-    assert not store.photos_dir(DEVICE).exists() or not any(store.photos_dir(DEVICE).iterdir())
-
-    # A week on with no upload since: the phone's status check sweeps it.
-    change = store.add_change("send_photo", None, {"photo_id": "ph_dog"})
-    send("batch-0003", "2026-10-15T08:02:00+01:00", change)
-    path = Path(store.change_outcome(change["id"])["result"])
-    os.utime(path, (now[0] - phone.PHOTO_KEPT_S - 1,) * 2)
-    now[0] += 5
-    store.status(DEVICE)
-    assert not path.exists()
-
-    # A batch refused for its clock that turns Photos off still takes the pictures.
-    change = store.add_change("send_photo", None, {"photo_id": "ph_dog"})
-    send("batch-0004", "2026-10-15T08:03:00+01:00", change)
-    path = Path(store.change_outcome(change["id"])["result"])
-    with pytest.raises(phone.PhoneError) as error:
-        store.ingest(handset.seal(_batch("batch-0005", sent_at="2026-10-15T09:00:00+01:00",
-                                         sharing=_sharing(photos=False))))
-    assert error.value.code == "clock_skew"
-    assert not path.exists()
-
-
-def test_setting_the_phone_up_again_keeps_the_photos_it_sent(tmp_path):
-    now = [NOW]
-    store = phone.PhoneStore(tmp_path, clock=lambda: now[0])
-    handset = Phone()
-    handset.accept(store.register_key(handset.key_request()))
-    store.ingest(handset.seal(_photo_batch()))
-    change = store.add_change("send_photo", None, {"photo_id": "ph_dog"})
-    store.ingest(handset.seal(_photo_batch("batch-0002", sent_at="2026-10-14T08:01:00+01:00", photos={},
-                                           files=[{"change_id": change["id"],
-                                                   "data": base64.b64encode(JPEG).decode()}])))
-    path = Path(store.change_outcome(change["id"])["result"])
-    # A new key: no sharing until its first batch, so what it shared before decides.
-    handset = Phone()
-    handset.accept(store.register_key(handset.key_request()))
-    now[0] += 5
-    store.status(DEVICE)
-    store.sweep_sent_photos()
-    assert path.exists()
-    # Its first batch says Photos is off: now they go.
-    store.ingest(handset.seal(_batch("batch-0003", sent_at="2026-10-14T08:02:00+01:00", sharing=_sharing())))
-    assert not path.exists()
-
-
-def test_a_fast_clock_on_a_phone_set_up_again_keeps_its_sent_photos(tmp_path):
-    now = [NOW]
-    store = phone.PhoneStore(tmp_path, clock=lambda: now[0])
-    handset = Phone()
-    handset.accept(store.register_key(handset.key_request()))
-    store.ingest(handset.seal(_photo_batch()))
-    change = store.add_change("send_photo", None, {"photo_id": "ph_dog"})
-    store.ingest(handset.seal(_photo_batch("batch-0002", sent_at="2026-10-14T08:01:00+01:00", photos={},
-                                           files=[{"change_id": change["id"],
-                                                   "data": base64.b64encode(JPEG).decode()}])))
-    path = Path(store.change_outcome(change["id"])["result"])
-    handset = Phone()
-    handset.accept(store.register_key(handset.key_request()))
-    with pytest.raises(phone.PhoneError) as error:
-        store.ingest(handset.seal(_photo_batch("batch-0003", sent_at="2026-10-14T09:00:00+01:00", photos={})))
-    assert error.value.code == "clock_skew"
-    assert path.exists()
-    assert store.change_outcome(change["id"])["result"] == str(path)
-
-
 def test_narrowing_a_batch_that_names_no_window_keeps_none():
     sharing = phone._parse_sharing(_sharing())
     sharing["past_days"] = sharing["future_days"] = None
@@ -2736,56 +2476,6 @@ def test_narrowing_a_batch_that_names_no_window_keeps_none():
     assert narrowed["past_days"] is None and narrowed["future_days"] is None
     sharing["past_days"] = 14
     assert phone._narrowed({**sharing, "past_days": 7}, sharing)["past_days"] == 7
-
-
-def test_a_dismissed_photo_never_arrives(store, iphone):
-    store.ingest(iphone.seal(_photo_batch()))
-    change = store.add_change("send_photo", None, {"photo_id": "ph_receipt"})
-    iphone.changes(store, results=[{"id": change["id"], "outcome": "dismissed"}])
-    answer = store.ingest(iphone.seal(_photo_batch(
-        "batch-0002", sent_at="2026-10-14T08:01:00+01:00", photos={},
-        files=[{"change_id": change["id"], "data": base64.b64encode(JPEG).decode()}])))
-    assert "photos_sent" not in answer and store.change_outcome(change["id"])["state"] == "dismissed"
-    assert not store.photos_dir(DEVICE).exists() or not any(store.photos_dir(DEVICE).iterdir())
-
-
-def test_a_version_4_store_gains_photos(store, iphone):
-    import sqlite3
-    store.ingest(iphone.seal(_batch()))
-    db = sqlite3.connect(store.path)
-    db.execute("DROP TABLE photos")
-    db.execute("UPDATE meta SET value='4' WHERE key='schema'")
-    db.commit()
-    db.close()
-    assert store.status(DEVICE)["device"]["counts"]["photos"] == 0
-    store.ingest(iphone.seal(_photo_batch("batch-0002", sent_at="2026-10-14T08:01:00+01:00")))
-    assert store.status(DEVICE)["device"]["counts"]["photos"] == 4
-
-
-def test_the_photos_tool_searches_and_asks_for_one(home):
-    assert tool.photos_available() is False
-    store, handset = _shared(home)
-    assert json.loads(tool.handle_photos({"action": "search"}))["error"] == "nothing_shared"
-    store.ingest(handset.seal(_photo_batch("batch-0002", sent_at="2026-10-14T08:01:00+01:00")))
-    assert tool.photos_available() is True
-    found = json.loads(tool.handle_photos({"action": "search", "query": "beach", "n": 1}))
-    assert [photo["id"] for photo in found["photos"]] == ["ph_dog"] and found["matched"] == 2
-    dated = json.loads(tool.handle_photos({"action": "search", "from": "2026-08-01", "to": "2026-08-02"}))
-    assert [photo["id"] for photo in dated["photos"]] == ["ph_beach"]
-    assert "other or fewer words" in json.loads(tool.handle_photos({"action": "search", "query": "giraffe"}))["note"]
-    assert json.loads(tool.handle_photos({"action": "search", "n": 99}))["ok"] is False
-    stray = json.loads(tool.handle_photos({"action": "search", "photo_id": "ph_dog"}))
-    assert stray["ok"] is False and "photo_id" in stray["note"]
-    asked = json.loads(tool.handle_photos({"action": "send", "photo_id": "ph_dog", "reason": "To check the dog"},
-                                          session_id="s1", profile="work"))
-    assert asked["ok"] is True and asked["status"] == "waiting_for_approval" and "only by tapping" in asked["note"]
-    assert home.sent[-1]["title_label"] == "phone.send_photo" and home.sent[-1]["mode"] == "alert"
-    missing = json.loads(tool.handle_photos({"action": "send", "photo_id": "ph_nope"}))
-    assert missing["ok"] is False and missing["error"] == "unknown_photo"
-    pending = json.loads(tool.handle_photos({"action": "pending"}))
-    assert pending["changes"][0]["kind"] == "send_photo" and "vision_analyze" in pending["note"]
-    refused = json.loads(tool.handle_photos({"action": "search"}, session_id="child", is_child=lambda s: True))
-    assert refused["error"] == "subagent"
 
 
 # --- Shared with the host's other profiles ---------------------------------------
@@ -2994,3 +2684,20 @@ def test_a_shared_store_picks_a_voice_reader_only_among_devices_sharing_out(home
     assert store.voice_reader_device("gpt-live") == "ipad-installation-2", "its own profile reads the iPad"
     assert phone.store_for(home.path)[0].voice_reader_device("gpt-live") is None, "the iPad doesn't share out"
 
+
+def test_what_an_earlier_version_kept_of_the_photos_goes_and_its_ask_never_reaches_the_phone(store, iphone):
+    """Photo search isn't in this fork: a store from before may hold descriptions and a waiting send_photo."""
+    store.ingest(iphone.seal(_batch("batch-0001", sharing=_sharing(photos=True))))
+    asked = store.add_change("add_reminder", {"title": "Milk"})
+    with sqlite3.connect(store.path) as db:
+        db.execute("INSERT INTO photos(device, id, at_utc, at_local, kind, favorite, received_at)"
+                   " VALUES(?, 'ph_1', 1, '2026-01-01', 'photo', 0, 1)", (DEVICE,))
+        db.execute("UPDATE changes SET kind='send_photo', fields='{\"place\": \"Brighton\"}' WHERE id=?", (asked["id"],))
+    assert store.exchange_changes(DEVICE, [], kid=iphone.kid) == []
+    assert store.change_outcome(asked["id"])["state"] == "failed"
+    store.ingest(iphone.seal(_batch("batch-0002", sent_at="2026-10-14T08:01:00+01:00", sharing=_sharing(photos=True))))
+    with sqlite3.connect(store.path) as db:
+        assert db.execute("SELECT COUNT(*) FROM photos").fetchone()[0] == 0
+        assert db.execute("SELECT fields FROM changes WHERE id=?", (asked["id"],)).fetchone()[0] == "{}"
+    with pytest.raises(phone.PhoneError):
+        store.add_change("send_photo", {}, {"photo_id": "ph_1"})

@@ -64,7 +64,7 @@ def _registered(module, **kwargs):
 def test_the_phone_tools_are_listed_before_a_device_shares_anything():
     tools = _registered(phone, is_child=lambda _: False, profile=lambda: "default",
                         skill_path=ROOT / "skills" / "conduit-phone.md")
-    assert set(tools) == {"conduit_calendar", "conduit_phone", "conduit_contacts", "conduit_photos"}
+    assert set(tools) == {"conduit_calendar", "conduit_phone", "conduit_contacts"}
     assert [name for name, entry in tools.items() if "check_fn" in entry] == []
 
 
@@ -90,7 +90,6 @@ def test_the_turn_note_still_learns_what_the_phone_shares():
     assert phone.calendar_available() is False
     assert phone.phone_available() is False
     assert phone.contacts_available() is False
-    assert phone.photos_available() is False
     assert health.available() is False
     assert location.available() is False
 
@@ -99,7 +98,6 @@ def test_the_turn_note_still_learns_what_the_phone_shares():
     (lambda: phone.handle_calendar({"action": "overview"}), "conduit://settings/phone"),
     (lambda: phone.handle_phone({"action": "status"}), "conduit://settings/phone"),
     (lambda: phone.handle_contacts({"action": "people"}), "conduit://settings/phone"),
-    (lambda: phone.handle_photos({"action": "search", "query": "dog"}), "conduit://settings/phone"),
     (lambda: health.handle({"action": "overview"}), "conduit://settings/health"),
     (lambda: location.handle({"action": "now"}), "conduit://settings/location"),
 ])
