@@ -143,7 +143,6 @@ def sockets(monkeypatch):
     chat._ws_request_is_allowed = lambda ws: True
     monkeypatch.setitem(sys.modules, "hermes_cli", types.ModuleType("hermes_cli"))
     monkeypatch.setitem(sys.modules, "hermes_cli.web_server_chat", chat)
-    monkeypatch.setattr(api.session_route, "ensure_installed", lambda: state.patches.append("session_route"))
     monkeypatch.setattr(api.bot_toolsets, "ensure_installed", lambda: state.patches.append("bot_toolsets"))
     api.link_status._link_app_noted.clear()
     api.link_status._link_client_noted.clear()
@@ -179,14 +178,14 @@ def test_a_signed_in_socket_counts_as_the_app_being_seen(sockets, monkeypatch):
             ws.receive_text()
     assert list(api.link_status._link_app_noted) == [api.core._limiter_key("work")]
     assert list(api.link_status._link_client_noted) == ["ios"]
-    assert sockets.patches == ["session_route", "bot_toolsets"]
+    assert sockets.patches == ["bot_toolsets"]
 
 
 def test_a_signed_in_request_still_counts(sockets):
     sockets.client.get(f"{BASE}/no-such-route", headers=CONDUIT)
     assert sockets.patches == []
     sockets.client.get(f"{BASE}/live-steps", headers=CONDUIT)
-    assert sockets.patches == ["session_route", "bot_toolsets"]
+    assert sockets.patches == ["bot_toolsets"]
     assert list(api.link_status._link_client_noted) == ["ios"]
 
 
