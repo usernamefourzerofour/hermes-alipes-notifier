@@ -43,8 +43,6 @@ provides_tools:
   - conduit_ask_owner
   - conduit_free_busy
   - conduit_ask_linked
-  - conduit_reminders
-  - conduit_guest_phone
 provides_middleware:
   - tool_execution
 config_schema:

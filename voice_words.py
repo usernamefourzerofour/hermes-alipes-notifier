@@ -1,9 +1,6 @@
-"""A guest's voice message, in words (guest access, stage 3).
+"""The words of a voice message, on a Hermes without ``speech.voice.mode``.
 
-A guest's device sends the words it heard with a voice message. When it sent
-none, the owner's Hermes transcribes the audio (``words_for``), with whichever
-transcriber this Hermes has. A message nobody could make out still goes, with
-the audio attached.
+``words_for`` asks whichever transcriber this Hermes has.
 """
 
 from __future__ import annotations
@@ -41,10 +38,10 @@ def words_for(path: Path) -> Optional[str]:
         try:
             result = transcribe(str(path))
         except Exception as exc:  # noqa: BLE001
-            logger.info("A guest voice message wasn't transcribed (%s)", type(exc).__name__)
+            logger.info("A voice message wasn't transcribed (%s)", type(exc).__name__)
             return None
     except Exception as exc:  # noqa: BLE001
-        logger.info("A guest voice message wasn't transcribed (%s)", type(exc).__name__)
+        logger.info("A voice message wasn't transcribed (%s)", type(exc).__name__)
         return None
     if not isinstance(result, dict) or not result.get("success"):
         return None

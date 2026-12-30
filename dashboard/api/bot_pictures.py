@@ -31,13 +31,21 @@ router = core.router
 _PROFILE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 # More names than any roster holds; the rest are left out.
 MAX_NAMES = 200
+PICTURE_EXTS = ("png", "jpg", "webp")
 
 
 def picture_revision(home: Path) -> Optional[str]:
     """``<ext>:<mtime ns>:<size>`` of the profile's picture, None without one.
-    The rule is guest_files.picture_revision's, so a guest's bot list and
-    this route agree."""
-    return core._plugin_package_module("guest_files").picture_revision(home)
+    Any file counts, an empty one too, as Hermes' has_avatar counts it."""
+    for ext in PICTURE_EXTS:
+        path = Path(home) / "assets" / f"avatar.{ext}"
+        try:
+            if path.is_file():
+                info = path.stat()
+                return f"{ext}:{info.st_mtime_ns}:{info.st_size}"
+        except OSError:
+            continue
+    return None
 
 
 def _names(raw: str) -> List[str]:

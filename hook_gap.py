@@ -3,17 +3,13 @@
 When a plugin is added, updated or turned on or off (and after a start, while
 Hermes puts in its own default plugins), Hermes drops every plugin's hooks and
 then loads the plugins again: about a second in which it finds no
-``pre_tool_call`` to ask, and runs the call. A guest whose commands were off
-ran the terminal in it (notifier#1982), and nothing says it happened.
+``pre_tool_call`` to ask, and runs the call. A call
+a rule forbids runs in it (notifier#1982), and nothing says it happened.
 
 So the hooks that carry a rule are marked (``held``), and Hermes' plugin
 manager is watched: when one of them is fired and none of the plugin's marked
 callbacks ran, the reload is waited for and they're asked then. If they don't
-come back (the plugin was turned off, or failed to load), ``refuse`` answers
-for a tool call: a guest's doesn't run. What else a guest's turn needs then is in
-``gone``, by hook: their approval is still theirs alone, and a search that was
-already running shows them nobody's private chat (notifier#1992). Guests go on
-writing until Hermes restarts, since the lane is in its dashboard.
+come back (the plugin was turned off, or failed to load), its rules are off too.
 
 Hermes also passes over a callback that is there: one that took too long is left
 running, and for a minute it isn't asked again (``plugins.hook_callback_timeout``).
@@ -21,7 +17,7 @@ That is no reload, and asking then would run the slow callback on the call's own
 thread, once more for every call (notifier#2005). A tool call Hermes blocked is
 left at that, and a past-chat search whose check never ended is answered by
 ``unchecked``. A turn's start is still asked: it comes once a turn, and carries a
-room's sharing rules and whether a guest may still write. Each is given ``LATE_S``.
+room's sharing rules. Each is given ``LATE_S``.
 
 Unlike the plugin's other guards this one isn't taken off when the plugin
 unloads: that is when it's needed. One serves every load in the process.
@@ -47,7 +43,7 @@ logger = logging.getLogger(__name__)
 
 HOOKS = frozenset({"pre_tool_call", "pre_llm_call", "pre_approval_request", "transform_tool_result", "subagent_start",
                    "subagent_stop"})
-# A reload takes about a second. One that hangs is given up on, and ``refuse`` answers.
+# A reload takes about a second. One that hangs is given up on.
 WAIT_S = 20.0
 # How long a turn's start is waited for when it's asked here: Hermes' own default.
 LATE_S = 30.0
@@ -56,14 +52,10 @@ _SHARED = "conduit_push_hook_gap"
 _HELD = "__conduit_held_hook__"
 _GUARD_FLAG = "__conduit_hook_gap__"
 # Raised when the guard changes, so an update loaded without a restart puts the new one on.
-_GUARD = 3
+_GUARD = 4
 ON_DUTY = "conduit_push_hook_gap_guards"
-# On a plugin manager that has loaded the plugin: its ``refuse``.
-_REFUSE = "_conduit_hook_gap_refuse"
-# And what answers for a tool result it had no time to check.
+# On a plugin manager that has loaded the plugin: what answers for a tool result it had no time to check.
 _UNCHECKED = "_conduit_hook_gap_unchecked"
-# And, by hook, what is asked in place of the plugin's own rules while they're gone. Tool calls have ``refuse``.
-_GONE = "_conduit_hook_gap_gone"
 
 
 def _shared() -> Any:
@@ -139,13 +131,8 @@ def _in_time(callback: Callable[..., Any], kwargs: dict[str, Any]) -> Any:
 def _asked_late(manager: Any, hook_name: str, kwargs: dict[str, Any]) -> list[Any]:
     if manager._discovery_lock.acquire(timeout=WAIT_S):
         manager._discovery_lock.release()
-    callbacks = _held_by(manager, hook_name)
-    if not callbacks:
-        # A profile whose copy of the plugin is older has only ``refuse``.
-        gone = {**getattr(manager, _GONE, {}), "pre_tool_call": getattr(manager, _REFUSE)}
-        callbacks = [gone[hook_name]] if hook_name in gone else []
     results = []
-    for callback in callbacks:
+    for callback in _held_by(manager, hook_name):
         try:
             result = _in_time(callback, kwargs) if hook_name == "pre_llm_call" else callback(**kwargs)
         except Exception as exc:  # noqa: BLE001 - as Hermes: a rule that raised made no decision, so the call doesn't run
@@ -157,11 +144,9 @@ def _asked_late(manager: Any, hook_name: str, kwargs: dict[str, Any]) -> list[An
     return results
 
 
-def install(ctx: Any, refuse: Callable[..., Any], unchecked: Callable[..., Any],
-            gone: dict[str, Callable[..., Any]]) -> bool:
+def install(ctx: Any, unchecked: Callable[..., Any]) -> bool:
     """Watches the plugin manager loading this plugin. False when this Hermes'
-    can't be: then a guest gets no turn in a chat the owner started (``watching``).
-    ``unchecked`` answers at once, on the call's own thread: nothing slow goes in it."""
+    can't be. ``unchecked`` answers at once, on the call's own thread: nothing slow goes in it."""
     manager = getattr(ctx, "_manager", None)
     try:
         owner = importlib.import_module(PLUGINS).PluginManager
@@ -172,9 +157,7 @@ def install(ctx: Any, refuse: Callable[..., Any], unchecked: Callable[..., Any],
     except Exception as exc:  # noqa: BLE001 - not in Hermes' process, or an older Hermes
         logger.info("conduit_push: plugin reloads aren't watched on this Hermes (%s)", type(exc).__name__)
         return False
-    setattr(manager, _REFUSE, refuse)
     setattr(manager, _UNCHECKED, unchecked)
-    setattr(manager, _GONE, gone)
     if getattr(invoke, _GUARD_FLAG, 0) >= _GUARD:
         return True  # an earlier load's, which serves every load
     if getattr(invoke, _GUARD_FLAG, False):
@@ -183,7 +166,7 @@ def install(ctx: Any, refuse: Callable[..., Any], unchecked: Callable[..., Any],
 
     @functools.wraps(invoke)
     def invoke_hook(self: Any, hook_name: str, **kwargs: Any) -> list[Any]:
-        if hook_name not in HOOKS or getattr(self, _REFUSE, None) is None:
+        if hook_name not in HOOKS or getattr(self, _UNCHECKED, None) is None:
             return invoke(self, hook_name, **kwargs)
         ran: list = []
         there = _held_by(self, hook_name)
@@ -194,8 +177,7 @@ def install(ctx: Any, refuse: Callable[..., Any], unchecked: Callable[..., Any],
             _shared().ran.reset(token)
         if not ran and hook_name == "pre_tool_call" and _blocked(results):
             return results
-        # A profile whose copy of the plugin is older has no ``unchecked``: its rules are asked, as before.
-        unchecked = hook_name == "transform_tool_result" and hasattr(self, _UNCHECKED)
+        unchecked = hook_name == "transform_tool_result"
         # Every load holds its callbacks anew: the same ones before and after means none was loading in
         # between, so Hermes had them and passed them over.
         if not ran and not (unchecked and there and there == _held_by(self, hook_name)):
@@ -214,29 +196,12 @@ def install(ctx: Any, refuse: Callable[..., Any], unchecked: Callable[..., Any],
 
     @functools.wraps(has)
     def has_hook(self: Any, hook_name: str) -> bool:
-        return (hook_name in HOOKS and getattr(self, _REFUSE, None) is not None) or has(self, hook_name)
+        return (hook_name in HOOKS and getattr(self, _UNCHECKED, None) is not None) or has(self, hook_name)
 
     for name, guard in (("invoke_hook", invoke_hook), ("has_hook", has_hook)):
         setattr(guard, _GUARD_FLAG, _GUARD)
         on_duty.put_on(ON_DUTY, owner, name, guard)
     return True
-
-
-def watching() -> bool:
-    """Whether this profile's plugin manager is watched, and has the plugin's
-    rules to ask now (waiting out a reload): a plugin turned off has none."""
-    try:
-        plugins = importlib.import_module(PLUGINS)
-        manager = plugins.get_plugin_manager()
-        if getattr(manager, _REFUSE, None) is None \
-                or not getattr(plugins.PluginManager.invoke_hook, _GUARD_FLAG, False):
-            return False
-        if manager._discovery_lock.acquire(timeout=WAIT_S):
-            manager._discovery_lock.release()
-        return all(any(getattr(callback, _HELD, False) for callback in tuple(manager._hooks.get(name) or ()))
-                   for name in ("pre_tool_call", "pre_llm_call", "pre_approval_request"))
-    except Exception:  # noqa: BLE001 - can't tell: not held
-        return False
 
 
 def uninstall(manager: Optional[Any] = None) -> None:
@@ -246,6 +211,5 @@ def uninstall(manager: Optional[Any] = None) -> None:
         guard = getattr(owner, name, None)
         if getattr(guard, _GUARD_FLAG, False):
             on_duty.hand_back(ON_DUTY, owner, name, guard.__wrapped__, guard)
-    for name in (_REFUSE, _UNCHECKED, _GONE):
-        if manager is not None and hasattr(manager, name):
-            delattr(manager, name)
+    if manager is not None and hasattr(manager, _UNCHECKED):
+        delattr(manager, _UNCHECKED)

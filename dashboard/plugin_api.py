@@ -76,12 +76,6 @@ they run:
     bot_toolsets          A bot's Tools switches: the toolsets its runtime
                           gives it, a bundle like hermes-cli expanded
     rooms                 Room files, room pictures and the room planner
-    guests                Guests: family and friends who reach your bots
-                          without a Hermes of their own; invites, the list,
-                          changes, revoke, and the guest lane's loop
-    guest_watch_live      The sound of a guest's Live call on their Watch
-    guest_live            Guests' Live calls: this host's OpenAI key, and the
-                          bots an owner allows them on
     workspace             Where a file named in a chat is
     waiting               Hermes is waiting on you: every chat with an
                           approval or a question waiting, and the bot's

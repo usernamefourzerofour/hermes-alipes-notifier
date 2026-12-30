@@ -158,13 +158,13 @@ def _no_host_managed_plugin(monkeypatch):
 def _plugin_functions_where_the_work_tools_look(request, monkeypatch):
     if request.module.__name__.endswith("test_explicit_progress_only"):
         return  # it watches the plugin's own reads, and lending them would show it a push's threading too
-    # The work tools import these from the package they're in. Tests load them in a bare
+    # Modules import this from the package they're in. Tests load them in a bare
     # stand-in package beside the plugin itself, so it's lent the plugin's own.
     root = pathlib.Path(__file__).resolve().parent.parent
     own = next((m for m in list(sys.modules.values()) if getattr(m, "__file__", None) == str(root / "__init__.py")
-                and hasattr(m, "_guest_sandbox")), None)
+                and hasattr(m, "_compaction_ancestors")), None)
     package = sys.modules.get("conduit_push")
-    for name in ("_guest_sandbox", "_compaction_ancestors"):
+    for name in ("_compaction_ancestors",):
         if own is not None and package is not None and not hasattr(package, name):
             monkeypatch.setattr(package, name, lambda *a, _name=name, **k: getattr(own, _name)(*a, **k), raising=False)
 

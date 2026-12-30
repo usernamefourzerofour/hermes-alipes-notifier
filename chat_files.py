@@ -35,9 +35,6 @@ SUMMARY_END_MARKER = "--- END OF CONTEXT SUMMARY \u2014 respond to the message b
 # 22)]" (work_coord.LCM_SUMMARY_HEADER, the same pattern). A row it merged
 # with keeps its own copy, so the whole carrier is nobody's attachments.
 LCM_SUMMARY_HEADER = re.compile(r"\[(?:Recent|Session Arc|Durable|Depth-\d+) Summary \(d\d+, node \d+\)\]\n")
-# Hermes' own summary standing alone, as a user row or a reply
-# (work_coord._HERMES_ROWS starts the same way).
-HERMES_SUMMARY_HEADS = ("[CONTEXT COMPACTION", "[CONTEXT SUMMARY]:")
 _TRAILING = ".,;:!?)]}*_"
 
 

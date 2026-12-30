@@ -146,7 +146,7 @@ def heard(path: str) -> str:
         words = result.get("transcript") if isinstance(result, dict) and result.get("success") else None
         words = words.strip() if isinstance(words, str) else ""
     except ImportError:
-        words = core._plugin_package_module("guest_voice").words_for(path) or ""
+        words = core._plugin_package_module("voice_words").words_for(path) or ""
     except Exception as exc:  # noqa: BLE001 — the recording still goes
         logger.warning("Conduit: a voice message wasn't transcribed (%s)", type(exc).__name__)
         return ""

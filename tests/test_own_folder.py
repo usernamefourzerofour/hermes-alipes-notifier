@@ -84,7 +84,7 @@ def test_a_real_hermes_and_a_temporary_folder_inside_its_home_reach_nothing_of_i
            "PYTHONPATH": os.pathsep.join([str(hermes), *filter(os.path.isdir, [site.getusersitepackages()])])}
     for name in ("PYTEST_XDIST_WORKER", "PYTEST_ADDOPTS", "PYTEST_PLUGINS"):
         env.pop(name, None)
-    done = subprocess.run([sys.executable, "-m", "pytest", "--rootdir=tests", "tests/test_guest_reminders.py", "-q",
+    done = subprocess.run([sys.executable, "-m", "pytest", "--rootdir=tests", "tests/test_chat_marks.py", "-q",
                            "-p", "no:cacheprovider", "-p", "no:xdist"],
                           cwd=ROOT, env=env, capture_output=True, text=True, timeout=240)
     assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]

@@ -102,7 +102,7 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          # The guest lane tests run the mailbox themselves (Node 22.13 or later).
+          # The mailbox tests run it themselves (Node 22.13 or later).
           node-version: "22"
 
       - name: Install Hermes

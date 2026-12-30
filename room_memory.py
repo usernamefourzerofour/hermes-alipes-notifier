@@ -21,14 +21,6 @@ second way in, past the memory manager. ``review_snapshot`` fences it the
 same way (hermes-conduit#3515): one in a guarded room doesn't run, unless the
 user asked for it (/refine).
 review_notices calls it, as it wraps that review already.
-
-A Private guest's chat (guest access) is the guest's alone: nothing of it
-reaches a provider. Its manager saves nothing, recalls nothing and counts no
-turn, and Hermes' review of it doesn't run, even one asked for. The plugin
-says which sessions those are (``private_guest``, set by the plugin's
-``__init__``: its guest-turn lookup, which counts a session it can't decide as
-a Private guest's once a guest ledger exists); this module loaded on its own
-has no guests.
 """
 
 from __future__ import annotations
@@ -80,9 +72,6 @@ READ_RETRIES, READ_RETRY_PAUSE = 3, 0.05
 # moves the session to a new id keeps it.
 MARK = "_conduit_room_session"
 HOME = "_conduit_room_home"
-# The sessions a manager's conversation has been bound to (a compaction adds
-# its new one), for the Private guest check.
-SESSION = "_conduit_bound_sessions"
 _GUARD_FLAG = "__conduit_room_guard__"
 # Every load's guard on duty (on_duty, notifier#1196).
 ON_DUTY = "conduit_push_room_memory_guards"
@@ -93,9 +82,6 @@ _guarded_class: Any = None
 _guarded: dict[str, tuple[Callable[..., Any], Callable[..., Any]]] = {}
 _odd_id_logged = False
 _unread_count = 0
-# Whether a session is a Private guest's (home, session id) -> bool, from the
-# plugin's __init__; None: no guests (this module loaded on its own).
-private_guest: Optional[Callable[[Any, str], bool]] = None
 # The sessions a chat continues through compaction, nearest first ((session
 # id, home=) -> ids), from the plugin's __init__; None: this one alone.
 compaction_ancestors: Optional[Callable[..., list[str]]] = None
@@ -261,10 +247,7 @@ def _home(manager: Any) -> Any:
 def review_snapshot(home: Any, session_id: Any, messages: Any, explicit: bool = False) -> Any:
     """What Hermes' background review of ``session_id`` may read: ``messages``,
     or None when it shouldn't run at all (an automatic review in a guarded
-    room, or any in a Private guest's chat). ``explicit`` is a review the user
-    asked for."""
-    if _private_guest_session(home, session_id):
-        return None  # a Private guest's chat: no review, asked for or not
+    room). ``explicit`` is a review the user asked for."""
     if isinstance(messages, list) and not explicit and _room_guarded(session_room(session_id, home), home):
         return None
     return messages
@@ -289,31 +272,6 @@ def _in_room(manager: Any, session_id: Any = "") -> bool:
     return bool(ROOM_SESSION_ID.fullmatch(value)) and is_room_session(value, home)
 
 
-def _private_guest_session(home: Any, session_id: Any) -> bool:
-    """Whether ``session_id`` is a Private guest's (``private_guest``). Fails
-    closed: a check that raises counts as one."""
-    check = private_guest
-    value = str(session_id or "")
-    if check is None or not value:
-        return False
-    try:
-        return bool(check(home, value))
-    except Exception as error:  # noqa: BLE001 - can't tell: kept from the provider
-        logger.warning("conduit_push: couldn't tell whether a session is a Private guest's (%s); it's kept "
-                       "from the memory provider", type(error).__name__)
-        return True
-
-
-def _private_guest(manager: Any, session_id: Any = "") -> bool:
-    """Whether the manager's bound session, or the session a call names, is
-    a Private guest's."""
-    home = _home(manager)
-    for value in dict.fromkeys((*getattr(manager, SESSION, ()), str(session_id or ""))):
-        if value and _private_guest_session(home, value):
-            return True
-    return False
-
-
 def _guard(original: Callable[..., Any], wrapper: Callable[..., Any]) -> Callable[..., Any]:
     # updated=() keeps another feature's guard flag that may sit inside this
     # wrapper off this one, so a second load's peel loop never unwraps a
@@ -333,7 +291,6 @@ def _initialize_all(original: Callable[..., Any]) -> Callable[..., Any]:
         home = kwargs.get("hermes_home") or _hermes_home()
         setattr(self, HOME, home)
         session_id = kwargs.get("session_id", args[0] if args else "")
-        setattr(self, SESSION, (str(session_id or ""),))
         setattr(self, MARK, session_room(session_id, home))
         return original(self, *args, **kwargs)
     return _guard(original, initialize_all)
@@ -345,10 +302,6 @@ def _on_session_switch(original: Callable[..., Any]) -> Callable[..., Any]:
         # /branch move the manager to the session they name. Hermes passes
         # reason by keyword (the method takes it through **kwargs).
         new_session_id = str(kwargs.get("new_session_id", args[0] if args else "") or "")
-        if kwargs.get("reason") == "compression":
-            setattr(self, SESSION, (*getattr(self, SESSION, ())[-7:], new_session_id))
-        else:
-            setattr(self, SESSION, (new_session_id,))
         if kwargs.get("reason") != "compression":
             setattr(self, MARK, session_room(new_session_id, getattr(self, HOME, None) or _hermes_home()))
         return original(self, *args, **kwargs)
@@ -357,40 +310,15 @@ def _on_session_switch(original: Callable[..., Any]) -> Callable[..., Any]:
 
 def _sync_all(original: Callable[..., Any]) -> Callable[..., Any]:
     def sync_all(self: Any, *args: Any, **kwargs: Any) -> Any:
-        if _in_room(self, kwargs.get("session_id")) or _private_guest(self, kwargs.get("session_id")):
+        if _in_room(self, kwargs.get("session_id")):
             return None
         return original(self, *args, **kwargs)
     return _guard(original, sync_all)
 
 
-def _prefetch_all(original: Callable[..., Any]) -> Callable[..., Any]:
-    def prefetch_all(self: Any, *args: Any, **kwargs: Any) -> Any:
-        # Nothing recalled for a Private guest: their words never reach the provider, as a query either.
-        if _private_guest(self, kwargs.get("session_id")):
-            return ""
-        return original(self, *args, **kwargs)
-    return _guard(original, prefetch_all)
-
-
-def _queue_prefetch_all(original: Callable[..., Any]) -> Callable[..., Any]:
-    def queue_prefetch_all(self: Any, *args: Any, **kwargs: Any) -> Any:
-        if _private_guest(self, kwargs.get("session_id")):
-            return None
-        return original(self, *args, **kwargs)
-    return _guard(original, queue_prefetch_all)
-
-
-def _on_turn_start(original: Callable[..., Any]) -> Callable[..., Any]:
-    def on_turn_start(self: Any, *args: Any, **kwargs: Any) -> Any:
-        if _private_guest(self):
-            return None
-        return original(self, *args, **kwargs)
-    return _guard(original, on_turn_start)
-
-
 def _on_session_end(original: Callable[..., Any]) -> Callable[..., Any]:
     def on_session_end(self: Any, *args: Any, **kwargs: Any) -> Any:
-        if _in_room(self) or _private_guest(self):
+        if _in_room(self):
             return None
         return original(self, *args, **kwargs)
     return _guard(original, on_session_end)
@@ -400,57 +328,16 @@ def _on_pre_compress(original: Callable[..., Any]) -> Callable[..., Any]:
     def on_pre_compress(self: Any, *args: Any, **kwargs: Any) -> Any:
         # Nothing for the summary, the same as a manager without providers;
         # the room's transcript still compresses.
-        if _in_room(self) or _private_guest(self):
+        if _in_room(self):
             return ""
         return original(self, *args, **kwargs)
     return _guard(original, on_pre_compress)
 
 
-# A Private guest's provider tool call (a provider's own recall or save tool) is refused.
-PRIVATE_GUEST_TOOL_REFUSAL = json.dumps({"error": "Memory isn't available in this chat."})
-
-
-def _handle_tool_call(original: Callable[..., Any]) -> Callable[..., Any]:
-    def handle_tool_call(self: Any, *args: Any, **kwargs: Any) -> Any:
-        if _private_guest(self, kwargs.get("session_id")):
-            return PRIVATE_GUEST_TOOL_REFUSAL
-        return original(self, *args, **kwargs)
-    return _guard(original, handle_tool_call)
-
-
-def _on_delegation(original: Callable[..., Any]) -> Callable[..., Any]:
-    def on_delegation(self: Any, *args: Any, **kwargs: Any) -> Any:
-        # A subagent's task and result in a Private guest's chat are made of their words.
-        if _private_guest(self) or _private_guest_session(_home(self), kwargs.get("child_session_id")):
-            return None
-        return original(self, *args, **kwargs)
-    return _guard(original, on_delegation)
-
-
-def _on_memory_write(original: Callable[..., Any]) -> Callable[..., Any]:
-    def on_memory_write(self: Any, *args: Any, **kwargs: Any) -> Any:
-        if _private_guest(self):
-            return None
-        return original(self, *args, **kwargs)
-    return _guard(original, on_memory_write)
-
-
-# Guarded where this Hermes has them, and not named in the log where it doesn't:
-# only a Private guest's chat needs them, and the guest rules block its memory
-# writes before they get here.
-_OPTIONAL_WRAPPERS = {
-    "handle_tool_call": _handle_tool_call,
-    "on_delegation": _on_delegation,
-    "on_memory_write": _on_memory_write,
-}
-
 _WRAPPERS = {
     "initialize_all": _initialize_all,
     "on_session_switch": _on_session_switch,
     "sync_all": _sync_all,
-    "prefetch_all": _prefetch_all,
-    "queue_prefetch_all": _queue_prefetch_all,
-    "on_turn_start": _on_turn_start,
     "on_session_end": _on_session_end,
     "on_pre_compress": _on_pre_compress,
 }
@@ -471,7 +358,7 @@ def install() -> bool:
             logger.debug("conduit_push: no Hermes memory manager to guard", exc_info=True)
             return False
         found = {}
-        for name in (*_WRAPPERS, *_OPTIONAL_WRAPPERS):
+        for name in _WRAPPERS:
             method = getattr(MemoryManager, name, None)
             # A guard an earlier load of the plugin left behind wraps Hermes' own.
             while callable(method) and getattr(method, _GUARD_FLAG, False):
@@ -484,8 +371,7 @@ def install() -> bool:
                            "may reach the memory provider the way Hermes sends them", ", ".join(missing))
         if not found:
             return False
-        wrappers = {**_WRAPPERS, **_OPTIONAL_WRAPPERS}
-        guards = {name: wrappers[name](method) for name, method in found.items()}
+        guards = {name: _WRAPPERS[name](method) for name, method in found.items()}
         for name, guard in guards.items():
             on_duty.put_on(ON_DUTY, MemoryManager, name, guard)
         _guarded.update({name: (found[name], guard) for name, guard in guards.items()})

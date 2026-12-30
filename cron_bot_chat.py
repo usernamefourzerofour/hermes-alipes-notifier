@@ -138,11 +138,6 @@ def _note_parts(job: Any, content: Any) -> tuple[str, str]:
     return name, text
 
 
-def note_text(job: Any, content: Any) -> str:
-    name, text = _note_parts(job, content)
-    return HEADER.format(name=name) + "\n\n" + reference_tags(text)
-
-
 def lets_act(job: Any) -> bool:
     """Whether the user picked "Let the bot act on it" for this job. The
     setting is the job's own profile's (this process's home while it runs)."""

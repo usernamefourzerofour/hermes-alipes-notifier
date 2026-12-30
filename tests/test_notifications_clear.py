@@ -380,7 +380,6 @@ def hook_env(tmp_path, monkeypatch):
     monkeypatch.setattr(hermes_constants, "get_hermes_home", lambda: tmp_path)
     monkeypatch.setattr(plugin, "get_hermes_home", lambda: tmp_path)
     monkeypatch.setattr(plugin, "_current_profile", lambda: "work")
-    monkeypatch.setattr(plugin, "_guest_turn", lambda *args, **kwargs: False)
     monkeypatch.setattr(plugin, "_chat_root", lambda session_id: "root-chat")
     monkeypatch.setattr(plugin, "_home_room", lambda session_id: ("room-zoo", "Zoo trip"))
     monkeypatch.setattr(plugin.client, "enqueue", captured.append)
@@ -407,7 +406,7 @@ def test_pre_llm_call_records_and_emits_a_completion_clear_for_a_user_turn(hook_
     assert recorded == [{"seq": 1, "at": recorded[0]["at"], **event["clear"]}]
 
 
-def test_pre_llm_call_skips_child_fork_guest_and_blank_messages(hook_env, monkeypatch):
+def test_pre_llm_call_skips_child_fork_and_blank_messages(hook_env, monkeypatch):
     _tmp_path, captured = hook_env
     plugin._pre_llm_call(session_id="sess-1", turn_id="t-1")
     plugin._pre_llm_call(session_id="sess-1", turn_id="t-2", user_message="   ")
@@ -416,16 +415,12 @@ def test_pre_llm_call_skips_child_fork_guest_and_blank_messages(hook_env, monkey
     plugin._pre_llm_call(session_id="sess-1", turn_id="t-3", user_message="hello")
     assert _clear_events(captured) == []
     monkeypatch.setattr(plugin, "_is_child", lambda session_id: False)
-    monkeypatch.setattr(plugin, "_guest_turn", lambda *args, **kwargs: True)
-    plugin._pre_llm_call(session_id="sess-1", turn_id="t-4", user_message="hello")
-    assert _clear_events(captured) == []
-    monkeypatch.setattr(plugin, "_guest_turn", lambda *args, **kwargs: False)
     monkeypatch.setattr(plugin.forks, "inside", lambda: True)
     plugin._pre_llm_call(session_id="sess-1", turn_id="t-5", user_message="hello")
     assert _clear_events(captured) == []
 
 
-def test_post_approval_response_emits_a_waiting_clear_for_non_guests(hook_env, monkeypatch):
+def test_post_approval_response_emits_a_waiting_clear(hook_env, monkeypatch):
     tmp_path, captured = hook_env
     monkeypatch.setattr(plugin.calls, "cancel_alerts", lambda *args, **kwargs: None)
     plugin._post_approval_response(session_id="sess-1", session_key="run-1", choice="once")
@@ -436,10 +431,6 @@ def test_post_approval_response_emits_a_waiting_clear_for_non_guests(hook_env, m
     assert clears[0]["profile"] == "work"
     assert ClearStore(tmp_path).clears(0)["clears"][0]["kind"] == "waiting"
     captured.clear()
-    monkeypatch.setattr(plugin, "_approval_route", lambda *args: ("guest", ()))
-    plugin._post_approval_response(session_id="sess-1", session_key="run-1", choice="once")
-    assert _clear_events(captured) == []
-    monkeypatch.setattr(plugin, "_approval_route", lambda *args: ("owner", ()))
     monkeypatch.setattr(plugin.forks, "inside", lambda: True)
     plugin._post_approval_response(session_id="sess-1", session_key="run-1", choice="once")
     assert _clear_events(captured) == []
