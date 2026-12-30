@@ -15,6 +15,17 @@ fixed, because Conduit reads it:
 - One line per change, starting with `- `. Fixes say what goes wrong without
   the update. Plain words: these show on a phone.
 
+## 0.365.0 (2026-12-30)
+
+### Removed
+
+- The features on SCOPE.md's Remove list: workstreams, Pulse, guests, Studio,
+  Pages and Artifacts, Inbox and feeds, code tools, photo search, rooms with
+  other people's agents, computer control, event routes, cards and boards, pet
+  lines, predictions and reactions.
+- Photo descriptions an earlier version kept are deleted at the phone's next
+  sync.
+
 ## 0.363.2 (2026-12-30)
 
 ### Security

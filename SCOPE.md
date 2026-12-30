@@ -2,7 +2,7 @@
 
 Alipes needs a smaller plugin than the original. This is what stays and what
 goes, decided on 2026-12-30. **Everything on the "Remove" list has been taken
-out** on this branch, `lean`, one feature per commit.
+out** in 0.365.0, one feature per commit.
 
 ## Remove
 
