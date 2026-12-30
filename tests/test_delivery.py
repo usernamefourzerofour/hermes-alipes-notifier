@@ -571,32 +571,36 @@ def test_the_wait_at_exit_is_bounded(paired, tmp_path):
     assert len(relay.event_ids) == 1  # it got there; the answer never came back in time
 
 
-# --- Events a relay from before them refuses (room.invite) -------------------------
+# --- Events a relay from before them refuses -------------------------
 
 
-def _invite(n=1):
-    return {"event_id": f"room-invite:{n:032x}", "type": "room.invite", "title": "Furina invited you to Zoo trip",
-            "body": "Choose which of your agents join, or decline.",
-            "room": {"link": "link1", "id": "conduit-0123abcd", "name": "Zoo trip", "from": "Furina"}}
+@pytest.fixture
+def gated(monkeypatch):
+    """A type only some relays take, as notifications.clear is."""
+    monkeypatch.setitem(client.RELAY_GATED, "newer.kind", "newer-kinds")
+
+
+def _newer(n=1):
+    return {"event_id": f"newer:{n:032x}", "type": "newer.kind", "title": "Newer", "body": "Something new."}
 
 
 @pytest.mark.parametrize("encrypted", [False, True], ids=["plain", "encrypted"])
-def test_a_room_invite_goes_to_a_relay_that_says_it_takes_them(paired, encrypted):
+def test_a_newer_event_goes_to_a_relay_that_says_it_takes_them(gated, paired, encrypted):
     extra = {"e2e": {"kid": KID, "secret": e2e.b64u(SECRET)}} if encrypted else {}
-    relay = paired([], meta=[["decisions", "room-invites"]], **extra)
+    relay = paired([], meta=[["decisions", "newer-kinds"]], **extra)
 
-    _deliver(_invite(1))
-    _deliver(_invite(2))
+    _deliver(_newer(1))
+    _deliver(_newer(2))
 
     assert len(relay.event_ids) == 2
     assert relay.meta_reads == [True], "read once, with this pairing's credential, then held"
 
 
-def test_a_relay_that_doesnt_take_room_invites_isnt_sent_one(paired, caplog):
+def test_a_relay_that_doesnt_take_a_newer_event_isnt_sent_one(gated, paired, caplog):
     relay = paired([], meta=[["decisions", "calls"]])
 
     with caplog.at_level("INFO"):
-        _deliver(_invite())
+        _deliver(_newer())
 
     assert relay.event_ids == []
     assert "the relay doesn't take it yet" in caplog.text
@@ -605,12 +609,12 @@ def test_a_relay_that_doesnt_take_room_invites_isnt_sent_one(paired, caplog):
     assert relay.meta_reads == [True]
 
 
-def test_a_relay_that_refuses_the_read_takes_none_and_nothing_is_paused_or_marked(paired):
+def test_a_relay_that_refuses_the_read_takes_none_and_nothing_is_paused_or_marked(gated, paired):
     # A relay from before 0.21 answers a gateway's meta read 401.
     relay = paired([], meta=[401])
 
-    _deliver(_invite(1))
-    _deliver(_invite(2))
+    _deliver(_newer(1))
+    _deliver(_newer(2))
 
     assert relay.event_ids == []
     assert relay.meta_reads == [True], "a refused read is held as long as an answer"
@@ -622,14 +626,14 @@ def test_a_relay_that_refuses_the_read_takes_none_and_nothing_is_paused_or_marke
 
 
 @pytest.mark.parametrize("failure", [503, 429])
-def test_a_read_that_fails_on_the_way_is_tried_again(paired, failure, caplog):
-    relay = paired([], meta=[failure, ["room-invites"]])
+def test_a_read_that_fails_on_the_way_is_tried_again(gated, paired, failure, caplog):
+    relay = paired([], meta=[failure, ["newer-kinds"]])
 
     with caplog.at_level("INFO", logger="hermes.plugins.conduit_push"):
-        _deliver(_invite())
+        _deliver(_newer())
 
     assert relay.meta_reads == [True, True]
-    assert relay.event_ids == [_invite()["event_id"]]
+    assert relay.event_ids == [_newer()["event_id"]]
     # The failed read was a round trip to the relay too: the trace counts it.
     assert "will be retried (try 1)" in caplog.text
     assert "try 2" in [r.getMessage() for r in caplog.records if "Conduit relay took" in r.getMessage()][0]
@@ -641,7 +645,7 @@ def _clear(n):
 
 
 def test_older_relay_skips_clears_once_warns_and_recovers_after_upgrade(paired, caplog):
-    relay = paired([], meta=[["room-invites"], ["notifications-clear"]])
+    relay = paired([], meta=[["newer-kinds"], ["notifications-clear"]])
     with caplog.at_level("INFO"):
         for n in range(3):
             assert not client._deliver(_clear(n), clock=lambda: 10.0)
@@ -666,7 +670,7 @@ def test_clear_capability_is_per_pairing_and_transient_meta_errors_retry(paired)
 
 
 def test_stale_positive_clear_capability_does_not_spam_or_disable_invites(paired, monkeypatch, caplog):
-    relay = paired([], meta=[["room-invites", "notifications-clear"]])
+    relay = paired([], meta=[["newer-kinds", "notifications-clear"]])
     send = client._send
     refused = []
 
@@ -680,9 +684,9 @@ def test_stale_positive_clear_capability_does_not_spam_or_disable_invites(paired
     with caplog.at_level("INFO"):
         _deliver(_clear(1))
         _deliver(_clear(2))
-        _deliver(_invite(1))
+        _deliver(_newer(1))
     assert refused == ["clear:1"] and relay.meta_reads == [True]
-    assert relay.event_ids == [_invite(1)["event_id"]]
+    assert relay.event_ids == [_newer(1)["event_id"]]
     assert caplog.text.count("notifications.clear") == 1
     assert "invalid_event_type" in caplog.text
     assert "delivery failed" not in caplog.text
@@ -712,25 +716,25 @@ def test_late_ring_meta_read_cannot_restore_rejected_clear_support(paired, monke
 
 
 def test_what_the_relay_takes_is_held_for_an_hour(paired):
-    relay = paired([], meta=[["decisions"], ["decisions", "room-invites"]])
+    relay = paired([], meta=[["decisions"], ["decisions", "newer-kinds"]])
     state = client.load_state()
 
-    assert client.relay_takes(state, "room-invites", clock=lambda: 1000.0) is False
-    assert client.relay_takes(state, "room-invites", clock=lambda: 1000.0 + 3599) is False
+    assert client.relay_takes(state, "newer-kinds", clock=lambda: 1000.0) is False
+    assert client.relay_takes(state, "newer-kinds", clock=lambda: 1000.0 + 3599) is False
     assert len(relay.meta_reads) == 1
-    assert client.relay_takes(state, "room-invites", clock=lambda: 1000.0 + 3601) is True
+    assert client.relay_takes(state, "newer-kinds", clock=lambda: 1000.0 + 3601) is True
     assert len(relay.meta_reads) == 2
 
 
-def test_each_pairing_reads_what_its_relay_takes(paired):
+def test_each_pairing_reads_what_its_relay_takes(gated, paired):
     old = paired([], meta=[["decisions"]])
-    _deliver(_invite(1))
-    new = paired([], meta=[["room-invites"]], credential="inst.gw2.secret2", gateway_id="gw2")
+    _deliver(_newer(1))
+    new = paired([], meta=[["newer-kinds"]], credential="inst.gw2.secret2", gateway_id="gw2")
 
-    _deliver(_invite(2))
+    _deliver(_newer(2))
 
     assert old.event_ids == [] and len(new.meta_reads) == 1
-    assert new.event_ids == [_invite(2)["event_id"]]
+    assert new.event_ids == [_newer(2)["event_id"]]
 
 
 # --- Notifier issue 834 ----------------------------------------------------------

@@ -2,12 +2,9 @@
 in a group room that came through Hermes' own peering (a member whose target
 is ``kind: "peer"``), which the owner marks as their own.
 
-A Link both sides mark as their own lifts the owner's room rules
-(room_links.own_links). Hermes' peering has no such exchange, so each Hermes
-keeps its own marks (Eric, 2026-12-17): a room this Hermes hosts runs without
-the room rules here once every peer in it is marked on this Hermes, and
-everyone else in it came over own Links. Marking one Hermes changes nothing on
-the others. The marks are the installation's, in its root home's
+Each Hermes keeps its own marks (Eric, 2026-12-17): a room this Hermes hosts
+runs without the room rules (room_rules) here once every peer in it is marked
+on this Hermes. Marking one Hermes changes nothing on the others. The marks are the installation's, in its root home's
 ``conduit-rooms/own-peers.json``, read by every profile.
 
 Anything that can't be read marks no one: the owner's rules hold rather than
@@ -27,16 +24,19 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
-from . import room_identity, room_links, room_rules
+from . import installation, room_rules
 
 logger = logging.getLogger("hermes.plugins.conduit_push")
 
-DIRECTORY = room_identity.DIRECTORY
+DIRECTORY = installation.ROOMS_DIRECTORY
 FILE_NAME = "own-peers.json"
 VERSION = 1
-# A peer id as Hermes writes one (gateway/hosted_rooms: ``install:<id>``, or a
-# Link's ``l<hex>``), at most this long.
+# A peer id as Hermes writes one (gateway/hosted_rooms: ``install:<id>``),
+# at most this long.
 PEER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}")
+# The peer an earlier version seated someone's linked agents as, in a room that may still be here: never the
+# owner's own.
+LINK_PEER = re.compile(r"l[0-9a-f]{12}")
 MAX_PEERS = 200
 MAX_ROOMS_LISTED = 20
 
@@ -56,12 +56,8 @@ def path(root: Any) -> Path:
 def marked(root: Any) -> frozenset[str]:
     """The peer ids marked as the owner's own on this Hermes; none when the
     file can't be read."""
-    links = room_links.link_peers(root)
-    if links is None:
-        return frozenset()
     try:
-        # A Link's agents are its own: only both sides' mark on the Link lifts the rules for them.
-        return frozenset(_read(Path(root))["peers"]) - links
+        return frozenset(peer for peer in _read(Path(root))["peers"] if not LINK_PEER.fullmatch(peer))
     except Exception:  # noqa: BLE001 - the owner's rules hold
         logger.debug("conduit_push: couldn't read %s", FILE_NAME, exc_info=True)
         return frozenset()
@@ -73,13 +69,8 @@ def set_own(root: Any, peer_id: Any, own: Any, *, clock: Any = time.time) -> dic
         raise OwnPeersError("bad_peer", "Expected a peer id as Hermes writes one")
     if type(own) is not bool:
         raise OwnPeersError("bad_own", "Expected own: true or false")
-    links = room_links.link_peers(root)
-    if own and links is None:
-        raise OwnPeersError("links_unreadable", "Couldn't read this Hermes' Links, so no Hermes can be marked now",
-                            500)
-    if own and peer_id in links:
-        raise OwnPeersError("link_peer", "That's a Link's agents: mark the Link as your own on both Hermes instead",
-                            409)
+    if own and LINK_PEER.fullmatch(peer_id):
+        raise OwnPeersError("link_peer", "That's an agent of someone linked to this Hermes in an earlier version", 409)
     with _update(Path(root)) as state:
         peers = state["peers"]
         if own:
@@ -97,12 +88,8 @@ def listed(home: Any) -> dict[str, Any]:
     whether it's marked; and the marked ones no room names now, so they can
     be unmarked."""
     home = Path(home)
-    root = room_identity.root_home(home)
+    root = installation.root_home(home)
     own = marked(root)
-    links = room_links.link_peers(root)
-    if links is None:
-        raise OwnPeersError("links_unreadable", "Couldn't read this Hermes' Links, so its Hermes peers can't be told "
-                            "from a Link's agents now", 500)
     seen: dict[str, dict[str, Any]] = {}
     for room_id, name, members in room_rules.hosted_rooms(home):
         for member in members:
@@ -110,7 +97,7 @@ def listed(home: Any) -> dict[str, Any]:
             if not isinstance(target, dict) or target.get("kind") != "peer":
                 continue
             peer_id = str(target.get("peer_id") or "")
-            if not PEER_ID.fullmatch(peer_id) or peer_id in links:
+            if not PEER_ID.fullmatch(peer_id) or LINK_PEER.fullmatch(peer_id):
                 continue
             entry = seen.setdefault(peer_id, {"peer_id": peer_id, "handles": [], "rooms": [],
                                               "own": peer_id in own})
@@ -154,7 +141,7 @@ def _update(root: Path) -> Iterator[dict[str, Any]]:
     directory = root / DIRECTORY
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     lock_path = directory / f".{FILE_NAME}.lock"
-    with _thread_lock, open(lock_path, "a+b") as handle, room_identity._exclusive(handle):
+    with _thread_lock, open(lock_path, "a+b") as handle, installation.exclusive(handle):
         state = _read(root)
         before = json.dumps(state, sort_keys=True)
         yield state
@@ -176,5 +163,4 @@ def _save(directory: Path, state: dict[str, Any]) -> None:
         temporary.unlink(missing_ok=True)
         raise
     (directory / FILE_NAME).chmod(0o600)
-    room_identity._sync_directory(directory)
-
+    installation.sync_directory(directory)

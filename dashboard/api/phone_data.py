@@ -368,7 +368,7 @@ def _signed_in_sources(reader: str) -> Dict[str, Tuple[Any, Any, str, str]]:
 def _reading_profile(home: Any) -> str:
     """This profile's name, for the log of another profile's store."""
     try:
-        return str(core._plugin_package_module("room_setup").profile_name(Path(home)))
+        return str(core._plugin_package_module("installation").profile_name(Path(home)))
     except Exception:  # noqa: BLE001 — the read is still logged, by its mode
         logger.debug("Conduit signed-in voice reads: no profile name", exc_info=True)
         return ""

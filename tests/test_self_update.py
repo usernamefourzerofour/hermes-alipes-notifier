@@ -1814,23 +1814,6 @@ def test_a_systemd_that_refuses_the_fallback_leaves_the_restart_failed(monkeypat
     assert restart_gateway() == 1
 
 
-def test_a_restart_left_to_run_falls_back_when_it_ends_on_the_root_refusal(monkeypatch, tmp_path):
-    ran = _fake_root_unit_host(monkeypatch, tmp_path, _ROOT_REFUSAL_LOG)
-    done = threading.Event()
-    original = api.self_update.restart_after_root_refusal
-
-    def fallback():
-        try:
-            return original()
-        finally:
-            done.set()
-
-    monkeypatch.setattr(api.self_update, "restart_after_root_refusal", fallback)
-    api.self_update.watch_restart_for_root_refusal(types.SimpleNamespace(wait=lambda: 1))
-    assert done.wait(5)
-    assert ran == [["systemctl", "restart", "--no-block", "hermes-gateway"]]
-
-
 def test_a_managed_host_refuses_the_update(monkeypatch, tmp_path):
     # A plain "managed" ("1") refuses too: the check is "is not None", not truth.
     monkeypatch.setattr(api.capabilities, "_plugin_version", lambda: api.capabilities.LOADED_VERSION)

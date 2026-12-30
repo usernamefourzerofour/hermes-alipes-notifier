@@ -21,7 +21,7 @@ def _registered():
 def conduit(monkeypatch):
     state = {"paired": False, "device": False}
     monkeypatch.setattr(plugin.client, "load_state", lambda: {"relay": "x"} if state["paired"] else None)
-    monkeypatch.setattr(plugin.PresentStore, "used_recently", lambda self: state["device"])
+    monkeypatch.setattr(plugin.present_tool.PresentStore, "used_recently", lambda self: state["device"])
     return state
 
 
@@ -46,7 +46,7 @@ def test_a_desktop_that_exchanged_on_an_unpaired_profile_gets_the_tools(monkeypa
     monkeypatch.setitem(sys.modules, "hermes_constants", types.SimpleNamespace(get_hermes_home=lambda: tmp_path))
     monkeypatch.setattr(plugin.client, "load_state", lambda: None)
     assert plugin.conduit_here.available() is False
-    plugin.PresentStore(tmp_path).exchange({"installation_id": "desktop-install-1", "device": "Conduit for desktop",
+    plugin.present_tool.PresentStore(tmp_path).exchange({"installation_id": "desktop-install-1", "device": "Conduit for desktop",
                                             "features": ["chat-cards"]})
     assert plugin.conduit_here.available() is True
     tools = _registered()
@@ -58,5 +58,5 @@ def test_a_store_that_cant_be_read_offers_nothing(monkeypatch):
         raise OSError("gone")
 
     monkeypatch.setattr(plugin.client, "load_state", broken)
-    monkeypatch.setattr(plugin.PresentStore, "used_recently", broken)
+    monkeypatch.setattr(plugin.present_tool.PresentStore, "used_recently", broken)
     assert plugin.conduit_here.available() is False

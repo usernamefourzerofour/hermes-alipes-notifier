@@ -1444,7 +1444,7 @@ def _clear_refusal(credential: Any = None) -> None:
 # which counts as taking none. What a pairing's relay takes is held for
 # RELAY_TAKES_S, a refused read as long.
 CLEAR_CAPABILITY = "notifications-clear"
-RELAY_GATED = {"room.invite": "room-invites", "notifications.clear": CLEAR_CAPABILITY}
+RELAY_GATED = {"notifications.clear": CLEAR_CAPABILITY}
 RELAY_TAKES_S = 60 * 60.0
 CLEAR_RECHECK_S = 300.0
 

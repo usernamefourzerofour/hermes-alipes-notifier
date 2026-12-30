@@ -46,10 +46,6 @@ phone = _load("conduit_push.phone_tool", ROOT / "phone_tool.py")
 health = _load("conduit_push.health_tool", ROOT / "health_tool.py")
 location = _load("conduit_push.location_tool", ROOT / "location_tool.py")
 maps = _load("conduit_push.maps_tool", ROOT / "maps_tool.py")
-room = _load("conduit_push.room_tool", ROOT / "room_tool.py")
-room_asks = _load("conduit_push.room_asks", ROOT / "room_asks.py")
-room_free_busy = _load("conduit_push.room_free_busy", ROOT / "room_free_busy.py")
-link_ask = _load("conduit_push.link_ask_tool", ROOT / "link_ask_tool.py")
 
 
 def _registered(module, **kwargs):
@@ -74,10 +70,6 @@ def test_the_phone_tools_are_listed_before_a_device_shares_anything():
     (location, {"is_child": lambda _: False, "profile": lambda: "default",
                 "skill_path": ROOT / "skills" / "conduit-location.md"}, ["conduit_location"]),
     (maps, {"is_child": lambda _: False, "profile": lambda: "default"}, ["conduit_maps"]),
-    (room, {"is_child": lambda _: False}, ["conduit_room"]),
-    (room_asks, {"is_child": lambda _: False}, ["conduit_ask_owner"]),
-    (room_free_busy, {"is_child": lambda _: False}, ["conduit_free_busy"]),
-    (link_ask, {"is_child": lambda _: False}, ["conduit_ask_linked"]),
 ])
 def test_a_tool_is_listed_before_its_data_is_turned_on(module, kwargs, names):
     tools = _registered(module, **kwargs)

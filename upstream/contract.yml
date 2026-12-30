@@ -104,11 +104,6 @@ watch_paths:
   - tui_gateway/ws_legacy_fallback.py
   # memory_scan.py guards plugins.memory._defines_memory_provider (loaded with importlib).
   - plugins/memory/__init__.py
-  # room_start.py follows a room Hermes moves from a separate dashboard's store into the gateway's
-  # (handed_room_ids, the moved room's owner in state_meta) and names a CLI draft's owner
-  # (principal_subject), both loaded with importlib.
-  - gateway/hosted_rooms_gateway_import.py
-  - gateway/owner_identity.py
   # cron_recovery_scope.py runs reconcile_pending inside cron.scheduler._fire_secret_scope, both loaded with importlib.
   - cron/scheduler_authority.py
   - cron/scheduler.py
@@ -323,7 +318,7 @@ notes:
   chat close hooks: >-
     tui_gateway's _finalize_session says a chat closed with on_session_end (no turn_id) and then
     on_session_finalize. The plugin's _on_session_finalize ends a turn still running there as
-    stopped (its Lock Screen card, the bot's screen, its held reply and room asks), since Hermes'
+    stopped (its Lock Screen card, the bot's screen, its held reply), since Hermes'
     gate skips concurrent turn-less on_session_end calls (issue 820,
     upstream/test_session_close_hooks.py).
   hermes update scope: >-
@@ -411,16 +406,6 @@ notes:
     ?conduit_profile= instead.
   plugin consent per profile: >-
     _plugin_api_request_refused gates ?conduit_profile= the way Hermes gates ?profile=.
-  Linked Rooms on a secondary profile: >-
-    New drafts and the host setup (feature map: "Linked Rooms") take ?conduit_profile=: a draft
-    starts in the dashboard's session authority, which a plugin host's app lacks (there it starts
-    in the legacy service), and the setup restarts the gateway as the dashboard does.
-  Linked Rooms moved into the gateway: >-
-    Hermes moves the rooms a separate `hermes dashboard` keeps in shared-state.db into the root
-    gateway's state.db when the gateway starts, at a later authority epoch (feature map: "Linked
-    Rooms"). The plugin's draft follows the room there (handed_room_ids), the gateway's process takes
-    the Links' mailbox, and guests mint grants for the new epoch. A rename there leaves a moved room's
-    guests without its new messages and its turns.
   turning the plugin on for a bot: >-
     POST /profiles/plugin (feature map: "Conduit plugin update", hermes-conduit#2803) links a fresh
     profile's plugins/conduit_push to the main install, then runs `python -m hermes_cli.main -p
@@ -428,9 +413,8 @@ notes:
     profile's plugins.enabled and nudges a running gateway. upstream/test_profile_plugin_turn_on.py checks the
     profile's plugin requests are served afterwards with no restart.
   plugin host flag: >-
-    HERMES_PLUGIN_HOST_PROCESS=1 marks a plugin host. /self/restart refuses there, /self/update
-    runs a pull-only job that skips both restarts and ends restart_needed, and the Linked Rooms
-    setup saves without restarting the gateway: a restart from a plugin host brings the gateway
+    HERMES_PLUGIN_HOST_PROCESS=1 marks a plugin host. /self/restart refuses there, and /self/update
+    runs a pull-only job that skips both restarts and ends restart_needed: a restart from a plugin host brings the gateway
     back with the host's environment, this flag among it.
   plugin host's first requests: >-
     A profile's plugin host loads dashboard/plugin_api.py on the first request it gets, on that
@@ -447,28 +431,6 @@ notes:
   dashboard websocket auth: >-
     hermes_cli.web_server_chat._ws_auth_ok and _ws_request_is_allowed sign in every plugin socket;
     without them the sockets fail closed.
-  Linked Rooms approvals: >-
-    Your agents' approvals in rooms other people host (feature map: "Linked Rooms"): read with the
-    run's own grant (GET /v1/runs/{id}) and answered with an approve-only grant of its scope
-    (POST /v1/runs/{id}/approval) on this Hermes' API server, and matched to their notification by
-    sessions.session_key in the profile's state.db.
-  Linked Rooms copies: >-
-    Copies of rooms other people host (feature map: "Linked Rooms"). The home pages its room log
-    with gateway.hosted_rooms.read_events, and each member's Hermes keeps the copy with
-    gateway.hosted_room_replicas.ingest_page (its ReplicaError refusals answered with what the copy
-    holds), both loaded with importlib, so module_paths doesn't list them. Without them, no pages
-    go and no copies are kept, with one log line.
-  Linked Rooms posts: >-
-    Posting in rooms other people host (feature map: "Linked Rooms"). The home names each post's
-    event with gateway.hosted_rooms.user_event_id (loaded with importlib) and posts it with the
-    running room service's HostedRoomService.send(room_id=, event_id=, payload={thread_id, text}),
-    as the room's user. Without them, every post is answered unavailable.
-  room work reports: >-
-    A workstream a bot started from a group room reports back into it (feature map: "Bot
-    workstreams"). room_work posts the report with cron.scheduler_delivery_room.deliver_to_room
-    (job, content, "room@profile"), loaded with importlib, as an automated post whose @mention
-    gives the bot the next turn (upstream/test_room_work.py). Without it, the report goes to the
-    bot's Bot Chat instead.
   speech server key file: >-
     voice.speech_server.api_key_file and voice.local_live.front_model.api_key_file are read as the
     server's key unless the file holds Hermes' or Conduit's own secrets (/etc/hermes, /proc, what the Folder
@@ -593,12 +555,11 @@ notes:
     runs with `systemctl restart --no-block`, using hermes_cli.gateway's supports_systemd_services,
     _installed_service_kind_for, _systemctl_cmd, _select_systemd_scope and get_service_name: a
     drain under way can't be cut otherwise. Without them it answers 501.
-    The update's restart, and Linked Rooms setup's, fall back to the same `systemctl restart
+    The update's restart falls back to the same `systemctl restart
     --no-block` when Hermes' own restart dies on its root refusal ("Refusing to install the gateway
     system service as root", a root system unit without User=): it reads the end of the
     gateway-restart action log at hermes_cli.web_server_gateway's _ACTION_LOG_DIR and
-    _ACTION_LOG_FILES, and setup's spawned restart from its _ACTION_PROCS, all by importlib or
-    getattr. Without them the restart is reported failed, as before (notifier #605).
+    _ACTION_LOG_FILES, by importlib or getattr. Without them the restart is reported failed, as before (notifier #605).
   plugin install scan: >-
     Conduit's one-tap plugin update (feature map: "Conduit plugin update"). tools.plugin_guard scans
     every shipped file before an install or update; one high finding makes it caution, which holds
@@ -1043,8 +1004,6 @@ imports:
   hermes_cli:
     required: ["tools_config"]
     optional: ["__version__", "_launchers", "active_sessions", "config", "kanban_db", "lifecycle", "plugin_catalog", "projects_db", "web_server_config", "web_server_session_relay"]
-  hermes_cli._launchers:
-    optional: ["runtime_command"]
   hermes_cli.active_sessions:
     optional: ["_own_start_time"]
   hermes_cli.anon_auth:
@@ -1057,7 +1016,7 @@ imports:
     optional: ["resolve_xai_http_credentials"]
   hermes_cli.config:
     required: ["load_config"]
-    optional: ["get_env_value", "get_project_root"]
+    optional: ["get_env_value"]
   hermes_cli.config_backend:
     optional: ["CONFIG_MUTATION_LOCK"]
   hermes_cli.config_effective:
@@ -1074,8 +1033,6 @@ imports:
     optional: ["_candidate_homes", "live_work"]
   hermes_cli.gateway_runtime:
     optional: ["attachable", "gateway_profile_home"]
-  hermes_cli.gateway_runtime_start:
-    optional: ["start_detached_replacement"]
   hermes_cli.install_identity:
     optional: ["get_install_id"]
   hermes_cli.managed_scope:
@@ -1201,7 +1158,6 @@ module_paths:
   - gateway/user_device_bridge
   - gateway/warning_notifications
   - hermes_cli
-  - hermes_cli/_launchers
   - hermes_cli/active_sessions
   - hermes_cli/anon_auth
   - hermes_cli/auth_codex
@@ -1216,7 +1172,6 @@ module_paths:
   - hermes_cli/gateway_client
   - hermes_cli/gateway_lifecycle_guards
   - hermes_cli/gateway_runtime
-  - hermes_cli/gateway_runtime_start
   - hermes_cli/install_identity
   - hermes_cli/managed_scope
   - hermes_cli/plugins
@@ -1313,9 +1268,6 @@ routes:
   - POST /health/key
   - GET /health/status
   - POST /health/wipe
-  - GET /links/asks
-  - GET /links/rules
-  - PUT /links/rules
   - GET /live-steps
   - POST /local-live/key
   - WS /local-live/socket
@@ -1370,47 +1322,11 @@ routes:
   - DELETE /room-images/{room_id}
   - GET /room-images/{room_id}
   - PUT /room-images/{room_id}
-  - GET /rooms/approvals
-  - POST /rooms/approvals/answer
-  - GET /rooms/chats
-  - PUT /rooms/chats
-  - GET /rooms/choices
-  - PUT /rooms/choices
-  - DELETE /rooms/copies
-  - GET /rooms/copies
-  - GET /rooms/copies/log
-  - GET /rooms/copies/messages
-  - POST /rooms/copies/messages
-  - GET /rooms/defaults
-  - PUT /rooms/defaults
-  - DELETE /rooms/drafts
-  - GET /rooms/drafts
-  - POST /rooms/drafts
-  - POST /rooms/drafts/remove
-  - POST /rooms/drafts/start
-  - GET /rooms/identity
-  - GET /rooms/invites
-  - POST /rooms/invites/answer
-  - POST /rooms/invites/remove
-  - POST /rooms/leave
-  - DELETE /rooms/links
-  - GET /rooms/links
-  - POST /rooms/links
-  - DELETE /rooms/links/invites
-  - POST /rooms/links/invites
-  - PUT /rooms/links/own
-  - POST /rooms/links/preview
-  - GET /rooms/looks
-  - PUT /rooms/looks
-  - GET /rooms/own-bots
   - GET /rooms/own-peers
   - PUT /rooms/own-peers
-  - GET /rooms/people
   - GET /rooms/pushes
   - PUT /rooms/pushes
   - DELETE /rooms/sessions
-  - GET /rooms/setup
-  - POST /rooms/setup
   - POST /self/channel
   - GET /self/gateway-work
   - POST /self/gateway-work/restart-now

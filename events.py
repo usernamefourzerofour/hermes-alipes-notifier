@@ -222,13 +222,6 @@ def push_event(
     # to the relay when the rest is sealed.
     if kind == "phone.changes":
         event["mode"] = mode if mode in PHONE_CHANGE_MODES else "alert"
-    # `room` (room.invite) is the room someone you've linked invited you to:
-    # its Link and id take the tap to the invite, and its name and who it's
-    # from are content.
-    if room is not None and kind == "room.invite":
-        sanitized_room = sanitize_room(room)
-        if sanitized_room:
-            event["room"] = sanitized_room
     # On a turn's reply, failure, background task or approval, `room` is the
     # group room this Hermes hosts that the turn is in (hermes-conduit#2064):
     # its id alone, which takes the tap to the room instead of the bot's
@@ -322,9 +315,7 @@ _LOCATE_ID = re.compile(r"^l_[A-Za-z0-9_-]{16,64}\Z")
 _MAPS_ID = re.compile(r"^m_[A-Za-z0-9_-]{16,64}\Z")
 
 
-# A room invite's Link (room_links' ids) and room (room_bridge.IDENTIFIER),
-# as the relay checks them.
-_ROOM_LINK = re.compile(r"^[A-Za-z0-9_-]{1,48}\Z")
+# A hosted room's id, as the relay checks it.
 _ROOM_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 
 
@@ -339,24 +330,6 @@ def room_reply_id(value: Any) -> str:
     """The id of the room a ROOM_KINDS push opens, or "" when malformed."""
     room_id = value.get("id") if isinstance(value, dict) else None
     return room_id if isinstance(room_id, str) and _ROOM_ID.match(room_id) else ""
-
-
-def sanitize_room(value: Any) -> dict[str, Any] | None:
-    """A room invite's room, bounded: its Link and id, the room's name and
-    who it's from, as this Hermes shows that person. None when malformed."""
-    if not isinstance(value, dict):
-        return None
-    link, room_id = value.get("link"), value.get("id")
-    if not (isinstance(link, str) and _ROOM_LINK.match(link) and isinstance(room_id, str) and _ROOM_ID.match(room_id)):
-        return None
-    room: dict[str, Any] = {"link": link, "id": room_id}
-    name = _clean(value.get("name"), 120)
-    if name:
-        room["name"] = name
-    sender = _clean(value.get("from"), 64)
-    if sender:
-        room["from"] = sender
-    return room
 
 
 # How a watched job ended, or (an alert call) what Hermes waits on.
@@ -498,10 +471,6 @@ def redact_event(event: dict[str, Any]) -> dict[str, Any]:
     maps_id = maps.get("id") if isinstance(maps, dict) else None
     if isinstance(maps_id, str) and _MAPS_ID.match(maps_id):
         redacted["maps"] = {"id": maps_id}
-    room = sanitize_room(event.get("room")) if event.get("type") == "room.invite" else None
-    if room:
-        # The room's name and who it's from are content; its Link and id route.
-        redacted["room"] = {"link": room["link"], "id": room["id"]}
     room_id = room_reply_id(event.get("room")) if event.get("type") in ROOM_KINDS else ""
     if room_id:
         # The room the push opens: an id, which routes.

@@ -15,10 +15,6 @@ relay/deploy/data/
 relay/deploy/secrets/
 node_modules/
 
-# Rooms mailbox: settings and the envelope database
-mailbox/deploy/.env
-mailbox/deploy/data/
-mailbox/data/
 *.whl
 
 # Claude Code: personal settings and local worktrees

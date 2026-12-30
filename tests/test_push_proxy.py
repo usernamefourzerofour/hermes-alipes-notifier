@@ -46,7 +46,6 @@ def _load_plugin_api():
 api = _load_plugin_api()
 push_proxy = _private_copy("conduit_push.push_proxy", ROOT / "push_proxy.py")
 client = _private_copy("conduit_push._client_push_proxy_under_test", ROOT / "client.py")
-room_mailbox = _private_copy("conduit_push._room_mailbox_push_proxy_under_test", ROOT / "room_mailbox.py")
 maps_host = _private_copy("conduit_push._maps_host_push_proxy_under_test", ROOT / "maps_host.py")
 cli = _private_copy("conduit_push._cli_push_proxy_under_test", ROOT / "cli.py")
 
@@ -109,7 +108,6 @@ def test_unset_or_empty_hands_every_caller_its_own_opener(monkeypatch, value):
     assert api.core._proxy_opener(api.local_live_agent._local_live_front_opener, api.gemini_qwen_live._proxied_opener) \
         is api.local_live_agent._local_live_front_opener
     assert api.core._proxy_websocket_kwargs("wss://api.x.ai/v1/realtime", lambda url, proxy=None: None) == {}
-    assert room_mailbox._https_opener() is room_mailbox._opener
     assert client.push_proxy.opener(client._opener, client._proxied_opener) is client._opener
 
 
@@ -164,7 +162,6 @@ def test_every_https_opener_in_the_plugin_uses_it(monkeypatch, proxy):
         "voice providers": api.gemini_qwen_live._provider_opener(),
         "local live front": api.core._proxy_opener(api.local_live_agent._local_live_front_opener,
                                                    api.gemini_qwen_live._proxied_opener),
-        "rooms mailbox": room_mailbox._https_opener(),
         "maps": maps_host.push_proxy.opener(maps_host._OPENER, maps_host._proxied_opener),
     }
     for name, opener in openers.items():
@@ -173,7 +170,6 @@ def test_every_https_opener_in_the_plugin_uses_it(monkeypatch, proxy):
     assert [r[1] for r in proxy.requests] == [f"{n.replace(' ', '-')}.example:443" for n in openers]
     # Kept while the setting stays the same.
     assert api.watch_tools._https_relay_opener() is openers["watch relay"]
-    assert room_mailbox._proxied("https", "mailbox.example")
 
 
 def test_websockets_get_the_proxy_for_wss_only(monkeypatch):
@@ -245,7 +241,7 @@ def test_status_says_nothing_when_unset(monkeypatch, tmp_path, capsys):
 def test_an_https_proxy_url_is_used_like_an_http_one(monkeypatch):
     monkeypatch.setenv("CONDUIT_PUSH_PROXY", "https://proxy.example:8443")
     assert push_proxy.proxy_url() == "https://proxy.example:8443"
-    opener = push_proxy.opener(object(), room_mailbox._proxied_opener)
+    opener = push_proxy.opener(object(), maps_host._proxied_opener)
     handler = next(h for h in opener.handlers if isinstance(h, urllib.request.ProxyHandler))
     assert handler.proxies == {"https": "https://proxy.example:8443"}
     monkeypatch.setattr(push_proxy, "_ws_proxy_support", True)

@@ -252,13 +252,11 @@ def _profile_scope(profile: Optional[str]):
 # host. The host carries plain HTTP only (a WebSocket gets HTTP 501) and none
 # of this process's state: Local Live's key and calls, and the chats and jobs
 # Watch calls use, the chats this process's gateway runs (takeover, Desktop
-# views, predictions), and the room services and gateway restarts Linked Rooms'
-# drafts and setup use. A workaround until Hermes carries them: Conduit names the
+# views, predictions). A workaround until Hermes carries them: Conduit names the
 # profile as ?conduit_profile= on the routes that need this process, Hermes
 # leaves the request here, and the route scopes itself to that profile, as it
 # does for ?profile=, after the same consent check. Conduit sends it only to a
-# plugin that lists the "dashboard-profiles" capability, and to the rooms
-# routes only to one that lists "room-dashboard-profiles".
+# plugin that lists the "dashboard-profiles" capability.
 
 CONDUIT_PROFILE_PARAM = "conduit_profile"
 CONDUIT_PROFILE_TICKET_REASON = "A Hermes Desktop ticket acts for its own profile only"

@@ -1,7 +1,7 @@
 """CONDUIT_PUSH_PROXY: a proxy for this plugin's own HTTPS traffic only.
 
 A host on a network without direct internet access can send this plugin's
-requests (the relay, the Watch's relay socket, the rooms mailbox, Apple Maps,
+requests (the relay, the Watch's relay socket, Apple Maps,
 the Live voice providers) through an HTTP(S) proxy without routing the rest of
 Hermes through it, which a process-wide HTTPS_PROXY would (notifier #746,
 proposed by aminrpg).

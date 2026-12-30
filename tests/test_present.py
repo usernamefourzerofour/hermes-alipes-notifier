@@ -628,13 +628,27 @@ def test_a_finished_or_unknown_prompt_takes_no_answer_from_its_notification(stor
 
 
 def test_a_prompt_with_more_than_yes_and_no_is_answered_on_its_panel(store):
-    store.exchange({"installation_id": PHONE, "features": ["maps-navigate", "room-asks"]})
+    store.exchange({"installation_id": PHONE, "features": ["maps-navigate"]})
     go = _confirm(store, maps={"to": "Pike Place", "mode": "walking"})
-    room, _ = store.ask_room("Share my address?", "1 Main St", room_id="room-1", room_name="Trip", session_id="s1")
-    for prompt in (go, room):
-        assert store.pushed(prompt["id"]) is None
-        assert _answer(store, prompt["id"]) == "not_waiting"
-        assert store.get(prompt["id"])["status"] == "waiting"
+    assert store.pushed(go["id"]) is None
+    assert _answer(store, go["id"]) == "not_waiting"
+    assert store.get(go["id"])["status"] == "waiting"
+
+
+@pytest.mark.parametrize("kind", [{"room": {"id": "room-1", "name": "Trip"}}, {"room": "damaged"},
+                                  {"link": {"id": "link-1", "name": "Mona", "share": True}}, {"pc": {"id": "p"}}])
+def test_a_rooms_a_linked_persons_or_a_computers_ask_kept_earlier_never_becomes_a_plain_prompt(store, kind):
+    # Asks earlier versions kept beside the owner's own: neither the phone nor a private chat hears one.
+    store.exchange({"installation_id": PHONE, "features": ["maps-navigate", "room-asks", "link-asks"]})
+    own = _confirm(store)
+    state = json.loads(store.path.read_text())
+    state["prompts"].append({**state["prompts"][0], "id": "earlier-ask-1", "title": "Share my address?", **kind})
+    state["room_asked"] = {"room-1": [1.0]}
+    store.path.write_text(json.dumps(state))
+    shown = store.exchange({"installation_id": PHONE, "features": ["room-asks", "link-asks"]})["prompts"]
+    assert [prompt["id"] for prompt in shown] == [own["id"]]
+    assert [prompt["id"] for prompt in store.status()] == [own["id"]] and store.status("earlier-ask-1") == []
+    assert _answer(store, "earlier-ask-1") == "not_waiting"
 
 
 @pytest.mark.parametrize("body", [

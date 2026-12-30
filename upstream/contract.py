@@ -33,8 +33,8 @@ HERMES_TOP = frozenset({
     "agent", "approval", "bots", "cron", "gateway", "hermes_cli", "hermes_constants", "hermes_state", "hermes_state_ids",
     "hermes_state_wal", "hermes_time", "hermes_yaml", "plugins", "speech", "sqlite_support", "tools",
     "toolsets", "tui_gateway"})
-# Not plugin code: tests, dev probes and scripts, and the relay and mailbox (Node).
-SKIP_DIRS = frozenset({".git", "tests", "probes", "scripts", "upstream", "relay", "mailbox", "node_modules",
+# Not plugin code: tests, dev probes and scripts, and the relay (Node).
+SKIP_DIRS = frozenset({".git", "tests", "probes", "scripts", "upstream", "relay", "node_modules",
                        "__pycache__"})
 ROUTE = re.compile(r"""^\s*@router\.(get|post|put|patch|delete|websocket|api_route)\(\s*["']([^"']+)["']""", re.M)
 

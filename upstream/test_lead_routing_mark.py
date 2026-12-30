@@ -29,7 +29,7 @@ root = Path(sys.argv[1])
 package = types.ModuleType("conduit_push")
 package.__path__ = [str(root)]
 sys.modules["conduit_push"] = package
-for name in ("room_choices", "room_rules"):
+for name in ("installation", "room_rules"):
     spec = importlib.util.spec_from_file_location(f"conduit_push.{name}", root / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module

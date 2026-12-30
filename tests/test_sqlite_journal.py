@@ -343,7 +343,7 @@ def test_the_guard_reads_a_quoted_wal_pragma():
         assert RAW_WAL.search(text), text
     assert not RAW_WAL.search("PRAGMA journal_mode=DELETE")
 
-SKIP_DIRS = {".git", "tests", "probes", "scripts", "upstream", "relay", "mailbox", "node_modules", "__pycache__"}
+SKIP_DIRS = {".git", "tests", "probes", "scripts", "upstream", "relay", "node_modules", "__pycache__"}
 
 
 def test_only_the_journal_module_sets_a_raw_wal_pragma():

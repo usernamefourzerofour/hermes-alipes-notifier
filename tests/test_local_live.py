@@ -2611,17 +2611,25 @@ def test_profile_takes_a_desktop_ticket_only_for_its_own_profile(monkeypatch, tm
 def test_a_native_ticket_profile_scope_applies_to_websocket_routes(client, monkeypatch, tmp_path):
     monkeypatch.setattr(api.core, "_profile_dir", lambda name: tmp_path / name)
     monkeypatch.setattr(api.core, "_native_ticket_home", lambda request: str(tmp_path / "work"))
-    monkeypatch.setattr(api.terminals, "_why_not", lambda profile: (403, f"reached {profile}"))
-    with client.websocket_connect(f"{BASE}/terminals/socket?profile=home") as ws:
+
+    async def authorized(ws):
+        return True
+
+    async def reached_profile(profile, *args, **kwargs):
+        raise api.core.TokenError(403, f"reached {profile}")
+
+    monkeypatch.setattr(api.grok_live, "_ws_authorized", authorized)
+    monkeypatch.setattr(api.core, "_run_scoped", reached_profile)
+    with client.websocket_connect(f"{BASE}/grok-live/socket?profile=home") as ws:
         refused = ws.receive()
     assert refused["type"] == "websocket.close"
-    assert refused["code"] == api.terminals.CLOSE_REFUSED
+    assert refused["code"] == api.grok_live.GROK_CLOSE_REFUSED
     assert api.core.CONDUIT_PROFILE_TICKET_REASON in refused["reason"]
-    with client.websocket_connect(f"{BASE}/terminals/socket?profile=work") as ws:
+    with client.websocket_connect(f"{BASE}/grok-live/socket?profile=work") as ws:
         reached = ws.receive()
     assert reached["reason"] == "reached work"
     monkeypatch.setattr(api.core, "_native_ticket_home", lambda request: None)
-    with client.websocket_connect(f"{BASE}/terminals/socket?profile=home") as ws:
+    with client.websocket_connect(f"{BASE}/grok-live/socket?profile=home") as ws:
         owner = ws.receive()
     assert owner["reason"] == "reached home"
 
@@ -2643,7 +2651,6 @@ def test_in_a_plugin_host_local_live_says_so(hermes, monkeypatch):
     ("post", "/watch-tools/memory-off"),
     ("post", "/watch-tools/revoke"), ("get", "/watch-audio/status"), ("post", "/sessions/takeover"),
     ("get", "/sessions/desktop-views"), ("get", "/sessions/usage"), ("post", "/side-question"),
-    ("post", "/rooms/drafts"), ("get", "/rooms/setup"), ("post", "/rooms/setup"),
 ])
 def test_every_dashboard_route_takes_conduit_profile(client, hermes, method, route):
     # Each route that needs this process reads ?conduit_profile=, so a
@@ -3551,4 +3558,3 @@ def test_local_live_front_stream_names_proxy_when_proxy_unavailable(monkeypatch)
     with pytest.raises(api.local_live_agent._LocalLiveFrontUnavailable) as exc:
         asyncio.run(collect())
     assert "CONDUIT_PUSH_PROXY" in str(exc.value)
-

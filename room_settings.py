@@ -20,8 +20,7 @@ there:
   cut-off member's single failed turn (room_cutoff.py) stay on for every room:
   they fix Hermes' driver getting stuck, and touch nothing of a room's.
 
-Conduit names every room it makes ``conduit-<uuid>``, the app's create sheet
-and Linked Rooms' drafts alike, and has since gateway-hosted rooms came in
+Conduit names every room it makes ``conduit-<uuid>``, and has since gateway-hosted rooms came in
 (2026-09-26). A room whose id isn't known yet counts as Conduit's, so a room
 the plugin can't tell apart keeps the plugin's changes.
 
@@ -90,7 +89,7 @@ def applies(room_id: Any, home: Any = None) -> bool:
 
 def root_home(home: Any = None) -> Optional[Path]:
     """The root Hermes home of ``home`` (this process's when None), as
-    room_identity.root_home finds it; None without a Hermes runtime."""
+    installation.root_home finds it; None without a Hermes runtime."""
     try:
         import hermes_constants
 

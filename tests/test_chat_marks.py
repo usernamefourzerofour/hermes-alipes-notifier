@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import sqlite3
 import sys
 import types
 
@@ -134,6 +135,19 @@ def test_the_tool_marks_the_chat_under_its_compaction_chain(tmp_path):
     answer = json.loads(tool.handle({"done": False}, session_id="tip", store=store, chain=lambda s: [s]))
     assert answer == {"ok": True, "done": False, "note": "Open again in Conduit."}
     assert store.done() == []
+
+
+def test_the_chain_follows_compactions_but_not_a_branch(tmp_path, monkeypatch):
+    # compression.in_place false: a compaction gives the chat a new session id, the old one its parent.
+    monkeypatch.setattr(tool, "get_hermes_home", lambda: tmp_path)
+    assert tool.lineage("tip") == ["tip"], "no store yet"
+    db = sqlite3.connect(tmp_path / "state.db")
+    db.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, parent_session_id TEXT, end_reason TEXT)")
+    db.executemany("INSERT INTO sessions VALUES (?, ?, ?)", [
+        ("before", None, None), ("root", "before", "compression"), ("middle", "root", "compression"), ("tip", "middle", None)])
+    db.commit()
+    db.close()
+    assert tool.lineage("tip") == ["tip", "middle", "root"], "the branch it started from is a chat of its own"
 
 
 def test_a_long_chain_keeps_its_root(tmp_path):

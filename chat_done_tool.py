@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
+from pathlib import Path
 from typing import Any, Callable
 
 from hermes_constants import get_hermes_home
 
 from .chat_marks_store import MAX_IDS, ChatMarksError, ChatMarksStore
-from .link_ask_tool import lineage
 
 logger = logging.getLogger("hermes.plugins.conduit_push")
 
@@ -42,6 +43,38 @@ SCHEMA: dict[str, Any] = {
     },
 }
 
+
+# Sessions followed back through compactions.
+LINEAGE_HOPS = 32
+
+
+def lineage(session_id: str) -> list[str]:
+    """The chat's session and the ones it continues through compactions, newest first, from Hermes' session store:
+    with ``compression.in_place: false`` a compaction gives the chat a new session id, the old one its parent,
+    ended with ``compression``. A branch is a chat of its own."""
+    found = [session_id]
+    try:
+        path = Path(get_hermes_home()) / "state.db"
+        if not path.exists():
+            return found
+        db = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=1.0)
+    except Exception:  # noqa: BLE001 — its own session all the same
+        return found
+    try:
+        for _ in range(LINEAGE_HOPS):
+            row = db.execute("SELECT parent_session_id FROM sessions WHERE id = ?", (found[-1],)).fetchone()
+            parent = row[0] if row else None
+            if not parent or parent in found:
+                break
+            ended = db.execute("SELECT end_reason FROM sessions WHERE id = ?", (parent,)).fetchone()
+            if not ended or ended[0] != "compression":
+                break
+            found.append(parent)
+    except Exception:  # noqa: BLE001
+        logger.debug("conduit_chat_done couldn't follow a chat's compactions", exc_info=True)
+    finally:
+        db.close()
+    return found
 
 
 def available() -> bool:

@@ -8,9 +8,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from test_room_bridge_member import ROOT, _load
-from test_room_choices import api
-from test_room_rules import FURINA, LAIFU, NAHIDA, _members, _room, _room_session, plugin
+from test_room_files import api
+from test_room_rules import ROOT, _load, FURINA, LAIFU, NAHIDA, _members, _room, _room_session, plugin
 
 pushes = _load("conduit_push.room_pushes", ROOT / "room_pushes.py")
 BASE = "/api/plugins/conduit_push"
@@ -134,8 +133,8 @@ def test_a_members_failure_still_pushes(root, sent):
 
 
 def test_conduit_reads_and_sets_it(root, monkeypatch):
-    monkeypatch.setattr(api.linked_rooms, "_room_links_root", lambda: root)
-    monkeypatch.setattr(api.linked_rooms._room_choices_limiter, "_mints", {})
+    monkeypatch.setattr(api.core, "_calls_home", lambda: root)
+    monkeypatch.setattr(api.own_rooms._room_pushes_limiter, "_mints", {})
     app = FastAPI()
     app.include_router(api.router, prefix=BASE)
     client = TestClient(app)

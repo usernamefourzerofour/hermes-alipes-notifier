@@ -38,10 +38,6 @@ provides_tools:
   - conduit_calendar
   - conduit_phone
   - conduit_contacts
-  - conduit_room
-  - conduit_ask_owner
-  - conduit_free_busy
-  - conduit_ask_linked
 provides_middleware:
   - tool_execution
 config_schema:

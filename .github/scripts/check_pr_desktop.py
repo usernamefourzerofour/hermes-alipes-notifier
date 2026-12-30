@@ -9,7 +9,7 @@ of three ways:
 
 - Done, naming the desktop PR (hermes-conduit-desktop#58, desktop#58 or its
   link).
-- Not needed, and why (the desktop app doesn't draw it, a relay or mailbox
+- Not needed, and why (the desktop app doesn't draw it, a relay
   change, CI or docs only).
 - Follow-up, naming the desktop issue or PR, or the feature map entry whose
   Desktop app line records the gap.

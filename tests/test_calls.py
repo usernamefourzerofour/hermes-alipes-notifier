@@ -1008,15 +1008,11 @@ def test_register_adds_the_tool_and_its_skill():
     assert [tool["name"] for tool in tools] == ["conduit_call_user", "conduit_call_watch", "conduit_watch_report",
                                                   "conduit_settings", "conduit_present", "conduit_notify", "conduit_health",
                                                   "conduit_chat_done", "conduit_location", "conduit_maps", "conduit_calendar",
-                                                  "conduit_phone", "conduit_contacts", "conduit_room",
-                                                  "conduit_ask_owner", "conduit_free_busy", "conduit_ask_linked"]
+                                                  "conduit_phone", "conduit_contacts"]
     tool = tools[0]
     assert (tool["toolset"], tool["schema"]["name"]) == ("conduit", "conduit_call_user")
     assert tool["schema"]["parameters"]["required"] == ["reason", "asked_by_user"]
-    # The room-turn tools (room_asks, room_free_busy) are in a toolset of their own.
-    rooms = ("conduit_ask_owner", "conduit_free_busy")
-    assert all(other["toolset"] == ("conduit_rooms" if other["name"] in rooms else "conduit")
-               and other["schema"]["name"] == other["name"] for other in tools)
+    assert all(other["toolset"] == "conduit" and other["schema"]["name"] == other["name"] for other in tools)
     # Hermes' skill index shows each one's line, cut at 60 characters (issue 1868).
     assert all(line.startswith("Use ") and len(line) <= plugin_skills.INDEX_LIMIT for _, _, line in skills)
     [(name, path), (health_name, health_path), (location_name, location_path),
@@ -1046,8 +1042,7 @@ def test_a_hermes_without_the_display_fields_still_gets_the_tool(home, paired):
     plugin.register(ctx)
     assert [name for name, _ in tools] == ["conduit_call_user", "conduit_call_watch", "conduit_watch_report", "conduit_settings",
                                            "conduit_present", "conduit_notify", "conduit_health", "conduit_chat_done", "conduit_location", "conduit_maps", "conduit_calendar", "conduit_phone",
-                                           "conduit_contacts", "conduit_room", "conduit_ask_owner",
-                                           "conduit_free_busy", "conduit_ask_linked"]
+                                           "conduit_contacts"]
     handler = tools[0][1]
     _settings(home)
     # Hermes passes the agent itself as parent_agent; only a child session is refused.
@@ -1378,21 +1373,20 @@ def test_a_slow_step_skips_the_steps_after_it_and_the_hook_still_returns_what_ca
 
     monkeypatch.setattr(plugin.conduit_first, "note", slow_note)
     asked = []
-    monkeypatch.setattr(plugin, "_room_chat_note", lambda session_id: asked.append("room") or "room line")
     monkeypatch.setattr(plugin, "_own_room_note", lambda session_id, message: asked.append("own") or "own line")
 
     with caplog.at_level("WARNING"):
         context = plugin._pre_llm_call(session_id="rt-1", turn_id="t1")["context"]
 
     assert context.startswith("[Conduit: the phone call you placed just now went unanswered.")
-    assert "room line" not in context and "own line" not in context
+    assert "own line" not in context
     assert asked == []
-    assert "over 0.05 s; skipped" in caplog.text and "room_chat, own_room" in caplog.text
+    assert "over 0.05 s; skipped" in caplog.text and "own_room" in caplog.text
 
     monkeypatch.setattr(plugin.conduit_first, "note", lambda: None)
     second = plugin._pre_llm_call(session_id="rt-1", turn_id="t2")["context"]
-    assert second.endswith("room line\n\nown line")
-    assert asked == ["room", "own"]
+    assert second.endswith("own line")
+    assert asked == ["own"]
 
 
 def test_the_notes_tied_to_this_turn_run_when_the_budget_is_spent(monkeypatch):
@@ -1411,9 +1405,8 @@ def test_the_notes_tied_to_this_turn_run_when_the_budget_is_spent(monkeypatch):
 
 
 def test_every_step_runs_inside_the_hooks_budget(home, clock, monkeypatch):
-    monkeypatch.setattr(plugin, "_room_chat_note", lambda session_id: "room line")
     monkeypatch.setattr(plugin, "_own_room_note", lambda session_id, message: "own line")
-    assert plugin._pre_llm_call(session_id="rt-1", turn_id="t1")["context"].endswith("room line\n\nown line")
+    assert plugin._pre_llm_call(session_id="rt-1", turn_id="t1")["context"].endswith("own line")
 
 
 def test_a_subagent_turn_does_not_take_the_note(home, clock):

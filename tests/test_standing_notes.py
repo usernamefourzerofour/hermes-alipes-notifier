@@ -112,7 +112,7 @@ def test_conduit_first_and_progress_are_standing(progress_gateway, monkeypatch):
 
 def test_news_of_the_turn_is_never_held_back(progress_gateway, monkeypatch):
     gateway = progress_gateway
-    monkeypatch.setattr(plugin, "_room_chat_note", lambda _session: "[Conduit: about the room.]")
+    monkeypatch.setattr(plugin, "_own_room_note", lambda _session, _message=None: "[Conduit: about the room.]")
     first = gateway.turn(CONDUIT, "first")
     second = gateway.turn(CONDUIT, "second", conversation_history=_replayed(first))
     assert second == "[Conduit: about the room.]"

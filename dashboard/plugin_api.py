@@ -54,10 +54,8 @@ they run:
     hermes_calls          Hermes calls you
     settings              Conduit settings Hermes may change, and preferences
                           synced across devices
-    linked_rooms          Linked Rooms: your agent's choices in each room,
-                          links, invites, drafts, approvals and room setup
-    link_asks             Asks between linked agents: each Link's rules and
-                          the asks waiting for their owner
+    own_rooms             Group rooms this Hermes hosts: hidden chats, your own
+                          Hermes among their peers, lead-only pushes
     phone_data            What Conduit shares: health data and the voice tools
                           that read it, location,
                           calendar, reminders, Focus and phone status

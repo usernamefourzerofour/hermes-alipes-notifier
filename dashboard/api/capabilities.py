@@ -220,10 +220,6 @@ ROUTE_CAPABILITIES = (
     # The same route reads any file sent into a room (up to 16 MB), so
     # Conduit opens and plays them as a chat does.
     "room-file-reads",
-    # Linked Rooms carry each file sent into a room to its guests' hosts
-    # (room_files_link), and the same route reads a home's path from this
-    # host's copy, so a guest's Conduit draws a room someone else hosts too.
-    "room-files-linked",
     "room-images",
     "speech-server",
     "local-live-agent",
@@ -240,81 +236,23 @@ ROUTE_CAPABILITIES = (
     # (review_changes.py, hermes-conduit-desktop#1757).
     "review-changes",
     "local-live",
-    # GET/PUT /rooms/choices and /rooms/defaults: an agent's choices in rooms
-    # with other people's agents, enforced on this host (Linked Rooms).
-    "room-rules",
     # DELETE /rooms/sessions: this profile's hidden chats for a room.
     "room-forget",
-    # /rooms/identity and /rooms/links: Links between this installation and
-    # other people's, for Linked Rooms (no profile: they're the installation's).
-    "room-links",
-    # PUT /rooms/links/own: a Link between your own Hermes; a room whose
-    # other installations all came over Links both sides marked runs without
-    # the owner's room rules (multi-instance plan, Rooms 1).
-    "room-own-links",
     # GET/PUT /rooms/own-peers: a Hermes peer in a room this Hermes hosts
     # marked as your own on this Hermes; a room of only those (and own Links)
     # runs without the room rules here (notifier#1644).
     "room-own-peers",
-    # GET /rooms/own-bots and /rooms/drafts' bring: your other Hermes' bots
-    # over an own Link, listed in New Group Chat and joining by themselves.
-    "room-own-bots",
-    # GET/POST /rooms/setup: this Hermes' API server, a profile's room
-    # ceiling and approvals, set up for Linked Rooms.
-    "room-setup",
-    # /rooms/drafts, /rooms/invites and /rooms/people: rooms with people
-    # you've linked, from the draft to the start (Linked Rooms).
-    "room-invites",
-    # POST /rooms/invites/remove: a finished invite taken off Group Chats on
-    # every phone, shown with removed true (hermes-conduit#2644).
-    "room-invites-remove",
     # ?conduit_profile= on the routes that need the dashboard process (Local
     # Live, the speech server and Grok Live sockets, Watch grants, chat
     # takeover, Desktop views, predictions): any profile's, on a Hermes that
     # hosts other profiles' plugins apart (hermes-conduit#1336).
     "dashboard-profiles",
-    # POST /rooms/leave and /rooms/drafts/remove: taking agents out of a
-    # room with people you've linked, yours or theirs, and its fresh grants
-    # while it goes on (Linked Rooms).
-    "room-leave",
-    # GET /rooms/approvals and POST /rooms/approvals/answer: your agents'
-    # approvals from rooms other people host (Linked Rooms).
-    "room-approvals",
-    # GET/DELETE /rooms/copies and GET /rooms/copies/log: this Hermes' copies
-    # of rooms other people host, sent by their home (Linked Rooms).
-    "room-copies",
-    # POST/GET /rooms/copies/messages: posting in rooms other people host,
-    # through this Hermes, and GET /rooms/people's posts on the home: who
-    # wrote what (Linked Rooms).
-    "room-posts",
-    # GET/PUT /rooms/looks: your bots' pictures and glow colors and yours,
-    # sent to the people in your rooms over Links, and theirs (Linked Rooms).
-    "room-looks",
-    # GET /rooms/looks without room_id: your own picture for rooms, kept on
-    # this Hermes for all your devices; PUT /rooms/looks keeps what a body
-    # leaves out (a device's bots' looks without a person keep yours).
-    "room-looks-you",
     # GET/PUT /rooms/pushes: whether only the lead's replies in a room push.
     "room-lead-pushes",
-    # GET/PUT /rooms/chats: a room's private chat with one of your agents,
-    # told which room it's about, with notes on rooms it Listens in
-    # (Linked Rooms).
-    "room-chats",
-    # ?conduit_profile= on POST /rooms/drafts and GET/POST /rooms/setup: a
-    # room made for, and this Hermes set up for rooms on, any profile's, on a
-    # Hermes that hosts other profiles' plugins apart (hermes-conduit#1336).
-    "room-dashboard-profiles",
     # ?conduit_profile= on POST /self/update: another profile's update runs in
     # this dashboard, with both restarts and the push to that profile, not in
     # that profile's plugin host, which restarts nothing.
     "update-dashboard-profiles",
-    # PUT /rooms/choices' Use my data lets a room's agent say when you're
-    # busy (conduit_free_busy), times only (Linked Rooms).
-    "room-free-busy",
-    # /links/rules and /links/asks: asks between linked agents, answered by
-    # each Link's rules or its owner (link_asks), and the present store's
-    # prompts for them (Linked Rooms).
-    "link-asks",
     # GET /waiting: every chat with an approval or a question waiting on the
     # user, for the Needs you list, the profile strip's counts and the
     # in-app banner (Hermes is waiting on you, issue 1705).

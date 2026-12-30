@@ -1,23 +1,18 @@
 name: Tests
 
-# The plugin, relay and mailbox test suites, on every PR and every push to
+# The plugin and relay test suites, on every PR and every push to
 # main. Until 2026-10-23 they ran only when a session remembered to, so a PR
 # could merge with a failing test. PRs no longer pick plugin versions (two
 # once shipped 0.51.5, two 0.62.4): they add a change note and release.yml
 # numbers it after the merge.
 
 # The plugin tests run in parallel (pytest-xdist; worksteal, so one slow file
-# doesn't hold a worker while the others idle). The Pulse persona suite
-# (tests/test_pulse_personas.py, about 8 minutes of simulations) runs in its
-# own job: daily, on demand, and on a PR or push that changes Pulse
-# (Eric, 2026-11-02).
+# doesn't hold a worker while the others idle).
 
 on:
   pull_request:
   push:
     branches: [main]
-  schedule:
-    - cron: "30 7 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -30,8 +25,6 @@ permissions:
 jobs:
   plugin:
     name: Plugin
-    # The daily run is the persona suite's alone.
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     # 12 to 18 minutes as of 2026-12-24; 20 cut off a run at 99% on a slow runner.
     timeout-minutes: 30
@@ -57,8 +50,6 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          # The mailbox client's tests run the mailbox itself, which needs
-          # Node 22.13 or later; without it they skip.
           node-version: "22"
 
       - name: Install the test dependencies
@@ -73,71 +64,9 @@ jobs:
         run: >-
           python -m pytest --rootdir=tests tests -q
           -n auto --dist worksteal
-          --ignore=tests/test_pulse_personas.py
-
-  personas:
-    name: Pulse personas
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          # A pull_request checkout is the merge commit: HEAD^1 is the base.
-          # A push is compared with the commit it replaced, fetched below.
-          fetch-depth: 2
-
-      - name: Does the change touch Pulse
-        # Any pulse*.py, a Pulse test, the shared fixtures, the test
-        # requirements or this workflow. Fails closed: a diff it can't read
-        # runs the suite. A change elsewhere that breaks it shows up in the
-        # daily run. A push counts every commit it brought (from the commit
-        # it replaced), and a push with no earlier commit runs the suite.
-        id: pulse
-        env:
-          EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          set -euo pipefail
-          run=true
-          base=''
-          if [ "$EVENT" = "pull_request" ]; then
-            base=HEAD^1
-          elif [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] && [ "${BEFORE//0/}" != "" ] \
-            && git fetch --no-tags --depth=1 origin "$BEFORE"; then
-            base=$BEFORE
-          fi
-          if [ -n "$base" ]; then
-            if changed=$(git -c core.quotePath=false diff --name-only "$base" HEAD) && [ -n "$changed" ] \
-              && ! printf '%s\n' "$changed" \
-                | grep -E '(^|/)pulse[^/]*\.py$|^tests/test_pulse[^/]*\.py$|^tests/conftest\.py$|^tests/requirements\.txt$|^\.github/workflows/tests\.yml$' >/dev/null; then
-              run=false
-            fi
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "- persona suite: \`$run\`" >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/setup-python@v6
-        if: steps.pulse.outputs.run == 'true'
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: tests/requirements.txt
-
-      - name: Install the test dependencies
-        if: steps.pulse.outputs.run == 'true'
-        run: python -m pip install -r tests/requirements.txt
-
-      - name: Run the persona suite
-        if: steps.pulse.outputs.run == 'true'
-        run: >-
-          python -m pytest --rootdir=tests tests/test_pulse_personas.py -q
-          -n auto --dist worksteal
 
   relay:
     name: Relay
-    # The daily run is the persona suite's alone.
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -154,26 +83,4 @@ jobs:
 
       # No dependencies to install: the relay uses Node's own modules only.
       - name: Run the relay tests
-        run: npm test
-
-  mailbox:
-    name: Mailbox
-    # The daily run is the persona suite's alone.
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: mailbox
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@v5
-        with:
-          # node:sqlite needs 22.13 or later; "22" is the newest 22.x.
-          node-version: "22"
-
-      - name: Run the mailbox tests
         run: npm test

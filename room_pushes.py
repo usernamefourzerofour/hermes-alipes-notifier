@@ -15,17 +15,20 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import room_choices, room_identity, room_rules
+from . import installation, room_rules
 
 VERSION = 1
 FILE_NAME = "pushes.json"
 MAX_ROOMS = 512
+# Hermes' hosted room ids (gateway/hosted_rooms_common.IDENTIFIER_RE, 128 chars).
+_ROOM_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 _thread_lock = threading.Lock()
 
 
@@ -59,7 +62,7 @@ def held_back(room_id: str, profile: str, home: Any) -> bool:
     lead's replies, and the lead, an agent of this Hermes, is another one. False whenever that can't be told: a
     push too many beats one lost."""
     try:
-        if room_id not in _read(_path(room_identity.root_home(home))):
+        if room_id not in _read(_path(installation.root_home(home))):
             return False
         lead = room_rules.room_lead(room_id, Path(home))
     except Exception:  # noqa: BLE001 - the reply pushes
@@ -70,14 +73,13 @@ def held_back(room_id: str, profile: str, home: Any) -> bool:
 
 
 def _room_id(value: Any) -> str:
-    try:
-        return room_choices.room_id_from(value)
-    except room_choices.ChoicesError as error:
-        raise PushesError(str(error)) from None
+    if not isinstance(value, str) or not _ROOM_ID.fullmatch(value):
+        raise PushesError("room_id must be a hosted room's id")
+    return value
 
 
 def _path(root: Any) -> Path:
-    return Path(root) / room_identity.DIRECTORY / FILE_NAME
+    return Path(root) / installation.ROOMS_DIRECTORY / FILE_NAME
 
 
 def _read(path: Path) -> set[str]:
@@ -93,7 +95,7 @@ def _read(path: Path) -> set[str]:
         state = None
     rooms = state.get("lead_only") if isinstance(state, dict) and state.get("version") == VERSION else None
     if not isinstance(rooms, list) or not all(isinstance(room, str) for room in rooms):
-        raise PushesError(f"{room_identity.DIRECTORY}/{FILE_NAME} in the Hermes home is damaged. Delete it, then set "
+        raise PushesError(f"{installation.ROOMS_DIRECTORY}/{FILE_NAME} in the Hermes home is damaged. Delete it, then set "
                           "your rooms again")
     return set(rooms)
 
@@ -103,7 +105,7 @@ def _update(root: Any) -> Iterator[set[str]]:
     path = _path(root)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     path.parent.chmod(0o700)
-    with _thread_lock, open(path.parent / f".{FILE_NAME}.lock", "a+b") as handle, room_identity._exclusive(handle):
+    with _thread_lock, open(path.parent / f".{FILE_NAME}.lock", "a+b") as handle, installation.exclusive(handle):
         rooms = _read(path)
         before = set(rooms)
         yield rooms
@@ -120,7 +122,7 @@ def _save(path: Path, rooms: set[str]) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         temporary.replace(path)
-        room_identity._sync_directory(path.parent)
+        installation.sync_directory(path.parent)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise

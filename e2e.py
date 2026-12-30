@@ -46,8 +46,6 @@ from typing import Any
 # Same shape events.py checks; repeated so e2e stays import-free of events.
 _LOCATE_ID = re.compile(r"^l_[A-Za-z0-9_-]{16,64}\Z")
 _MAPS_ID = re.compile(r"^m_[A-Za-z0-9_-]{16,64}\Z")
-# A room invite's Link and room ids, as events.sanitize_room checks them.
-_ROOM_LINK = re.compile(r"^[A-Za-z0-9_-]{1,48}\Z")
 _ROOM_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 
 VERSION = 1
@@ -413,7 +411,7 @@ def content_free(event: dict[str, Any], keys: Keys | None = None) -> dict[str, A
             outgoing["maps"] = {"id": maps_id}
     room_ids = _room_ids(event)
     if room_ids:
-        # A room invite's Link and room, which take the tap to the invite.
+        # The room the push opens.
         outgoing["room"] = room_ids
     return outgoing
 
@@ -425,19 +423,10 @@ _ROOM_KINDS = ("response.ready", "turn.failed", "background_task.finished", "app
 
 
 def _room_ids(event: dict[str, Any]) -> dict[str, str] | None:
-    """A room invite's Link and room ids, without its name or who it's from,
-    or the id of the room a turn's push opens (events.ROOM_KINDS)."""
-    if event.get("type") in _ROOM_KINDS:
-        room = event.get("room")
-        room_id = room.get("id") if isinstance(room, dict) else None
-        return {"id": room_id} if isinstance(room_id, str) and _ROOM_ID.match(room_id) else None
-    room = event.get("room") if event.get("type") == "room.invite" else None
-    if not isinstance(room, dict):
-        return None
-    link, room_id = room.get("link"), room.get("id")
-    if isinstance(link, str) and _ROOM_LINK.match(link) and isinstance(room_id, str) and _ROOM_ID.match(room_id):
-        return {"link": link, "id": room_id}
-    return None
+    """The id of the room a turn's push opens (events.ROOM_KINDS)."""
+    room = event.get("room") if event.get("type") in _ROOM_KINDS else None
+    room_id = room.get("id") if isinstance(room, dict) else None
+    return {"id": room_id} if isinstance(room_id, str) and _ROOM_ID.match(room_id) else None
 
 
 def _copy_routing(event: dict[str, Any], outgoing: dict[str, Any]) -> None:

@@ -56,8 +56,8 @@ READY_TIMEOUT_S = 120
 # there first: a uv sync of every package and a clone of NousResearch/hermes-official-plugins.
 # That takes 15-60 s on a quiet machine and went past 120 s on a busy runner (notifier#1724).
 PROFILE_CREATE_TIMEOUT_S = 300
-# What a copy of the plugin leaves out: the relay and mailbox are not plugin code.
-COPY_IGNORE = shutil.ignore_patterns(".git", "node_modules", "relay", "mailbox", "tests", "upstream",
+# What a copy of the plugin leaves out: the relay is not plugin code.
+COPY_IGNORE = shutil.ignore_patterns(".git", "node_modules", "relay", "tests", "upstream",
                                      "__pycache__", ".pytest_cache")
 
 

@@ -379,7 +379,7 @@ def test_a_hook_past_its_budget_still_tells_the_surface_and_the_voice_hint(gatew
     # history row: a step skipped for the budget is never told on a later turn. A repeatable step is skipped.
     client.post(f"{BASE}/turn-surface", json=_report("iphone", "hi", "typed"))
     monkeypatch.setattr(plugin, "HOOK_BUDGET_S", -1)
-    monkeypatch.setattr(plugin, "_room_chat_note", lambda session_id: "room line")
+    monkeypatch.setattr(plugin, "_own_room_note", lambda session_id, message=None: "room line")
     voice = plugin._voice_note_prefix() + " hi"
     context = gateway.turn(CONDUIT, "hi", conversation_history=[{"role": "user", "content": voice}])
     assert context.split("\n\n")[0] == surfaces.line("iphone", "typed")

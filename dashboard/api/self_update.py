@@ -788,17 +788,6 @@ def restart_after_root_refusal() -> bool:
     return True
 
 
-def watch_restart_for_root_refusal(proc: Any) -> None:
-    """For a restart spawned and left to run (a settings save's): when it ends failed on the
-    root refusal, restarts through systemd in its place."""
-    def watch() -> None:
-        with contextlib.suppress(Exception):
-            if proc.wait() != 0:
-                restart_after_root_refusal()
-
-    threading.Thread(target=watch, name="conduit-gateway-restart-watch", daemon=True).start()
-
-
 def _gateway_draining() -> bool:
     """Whether the gateway is letting running work finish before its restart stops it."""
     try:
