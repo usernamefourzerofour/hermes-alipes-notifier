@@ -20,7 +20,7 @@ from . import (code_chats, explicit_progress, bot_chat_adopt, device_asks, call_
                desktop_selected, dictation_vocabulary, forks, health_tool, helper_holds, helper_routes, hidden_silence, hook_gap, live_activity, live_steps,
                location_tool, maps_tool, memory_scan, notifications_clear, notify_tool, phone_tool, present_tool, profile_copies,                quiet_turns, reply_sources, reply_speed, resume_trace, review_notices,
                room_cleanup, room_cutoff,                room_memory, room_planner, room_pushes, room_rules, standing_notes,
-               push_place, room_wakeups, session_titles, settings_tool, thread_turns, tool_dispatch, turn_surface, voice_archive,
+               push_place, session_titles, settings_tool, thread_turns, tool_dispatch, turn_surface, voice_archive,
                voice_recall_coord)
 from .session_titles import bot_name as _bot_name, title as _session_title, titled as _titled
 from .client import enqueue
@@ -105,9 +105,8 @@ def register(ctx: Any) -> None:
     # owner's own words (room_memory), a room with a long thread keeps
     # getting turns (room_planner), a member whose Hermes no longer accepts
     # the room fails its turn instead of holding the room up (room_cutoff),
-    # a room's pass that ends doesn't keep every room's pass going
-    # (room_wakeups), and disbanding a room ends its agents' hidden chats
-    # here (room_cleanup).
+    # and disbanding a room ends its agents' hidden chats here
+    # (room_cleanup).
     # A short voice memory recall gets the provider before a turn's own recall starts (issue 5032).
     # It wraps MemoryManager._prefetch_provider, inside room_memory's prefetch_all guard,
     # so a recall the room guard suppresses pays no voice wait and the guards never stack.
@@ -115,7 +114,6 @@ def register(ctx: Any) -> None:
     room_memory.install()
     room_planner.install()
     room_cutoff.install()
-    room_wakeups.install()
     room_cleanup.install()
     # An open chat's self-improvement updates follow the setting as it is
     # now, not as it was when the chat opened (review_notices).
@@ -1101,7 +1099,6 @@ def _unload() -> None:
     voice_recall_coord.uninstall()
     room_planner.uninstall()
     room_cutoff.uninstall()
-    room_wakeups.uninstall()
     room_cleanup.uninstall()
     cron_bot_chat.uninstall()
     compaction_skip.uninstall()

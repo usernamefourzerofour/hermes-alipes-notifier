@@ -123,12 +123,6 @@ def room_driver(monkeypatch):
         def _transport_for(self, binding, task):
             return None
 
-        def wakeup(self):
-            pass
-
-        def _run_room_once(self, binding):
-            self.wakeup()
-
     driver.HostedRoomRuntime = HostedRoomRuntime
     tui_gateway = types.ModuleType("tui_gateway")
     tui_gateway.__path__ = []
@@ -143,14 +137,6 @@ def test_the_room_cutoff_guard_comes_off_with_the_plugin(room_driver, unloaded_p
     unloaded_plugin()
 
     assert room_driver._transport_for is own
-
-
-def test_the_room_wakeups_guard_comes_off_with_the_plugin(room_driver, unloaded_plugin):
-    own = room_driver.wakeup.__wrapped__
-
-    unloaded_plugin()
-
-    assert room_driver.wakeup is own
 
 
 @pytest.fixture

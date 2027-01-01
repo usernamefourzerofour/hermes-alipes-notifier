@@ -16,8 +16,8 @@ there:
   the ones to what a room's agents may do, remember or keep: the memory guard
   (room_memory.py), the owner rules for rooms with other people's agents
   (room_rules.py) and the disband cleanup (room_cleanup.py). The planner's
-  fill-in (room_planner.py), the driver's wakeups (room_wakeups.py) and a
-  cut-off member's single failed turn (room_cutoff.py) stay on for every room:
+  fill-in (room_planner.py) and a cut-off member's single failed turn
+  (room_cutoff.py) stay on for every room:
   they fix Hermes' driver getting stuck, and touch nothing of a room's.
 
 Conduit names every room it makes ``conduit-<uuid>``, and has since gateway-hosted rooms came in
